@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <title>AeroEvo World</title>
+  <title>AeroEvo World - ساحة الأبطال</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
     body, html { width: 100%; height: 100%; overflow: hidden; background: #0f172a; font-family: system-ui, -apple-system, sans-serif; touch-action: none; }
@@ -37,27 +37,35 @@
     #xp-bar { width: 0%; height: 100%; background: linear-gradient(90deg, #f59e0b, #facc15); transition: width 0.2s; }
     #oxy-bar { width: 100%; height: 100%; background: linear-gradient(90deg, #0284c7, #38bdf8); transition: width 0.15s; }
 
-    /* شريط الفرائس والأخطار */
     .targets-bar { display: flex; align-items: center; gap: 4px; margin-top: 5px; flex-wrap: wrap; max-width: 185px; }
     .t-icon { width: 22px; height: 22px; border-radius: 5px; object-fit: contain; background: rgba(255,255,255,0.1); padding: 1px; }
     .t-prey { border: 1.5px solid #22c55e; }
     .t-danger { border: 1.5px solid #ef4444; }
 
-    /* أزرار المنتصف العلوية */
-    .center-tools { pointer-events: auto; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+    .center-tools { pointer-events: auto; display: flex; flex-direction: column; align-items: center; gap: 5px; }
+    #king-banner {
+      background: linear-gradient(90deg, rgba(180,83,9,0.9), rgba(234,179,8,0.95), rgba(180,83,9,0.9));
+      border: 1.5px solid #fef08a; border-radius: 20px; padding: 3px 14px;
+      color: #0f172a; font-size: 11px; font-weight: 900; box-shadow: 0 0 15px rgba(250,204,21,0.5);
+    }
     .tools-row { display: flex; gap: 6px; align-items: center; }
     .tool-btn {
-      height: 36px; padding: 0 10px; border-radius: 10px; border: 1.5px solid rgba(56, 189, 248, 0.5);
-      background: rgba(15, 23, 42, 0.9); color: #fff; font-size: 13px; font-weight: bold;
+      height: 34px; padding: 0 9px; border-radius: 10px; border: 1.5px solid rgba(56, 189, 248, 0.5);
+      background: rgba(15, 23, 42, 0.9); color: #fff; font-size: 12px; font-weight: bold;
       display: flex; align-items: center; justify-content: center; cursor: pointer;
     }
     .tool-btn:active { transform: scale(0.92); }
-    #auto-ad-btn { background: linear-gradient(90deg, #d97706, #f59e0b); border-color: #fef08a; color: #fff; }
+    #auto-ad-btn { background: linear-gradient(90deg, #d97706, #f59e0b); border-color: #fef08a; }
     #rebirth-btn {
       display: none; background: linear-gradient(90deg, #eab308, #ca8a04);
       border: 2px solid #fef08a; color: #0f172a; font-weight: 900; animation: pulseGold 1.2s infinite;
     }
     @keyframes pulseGold { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+
+    #powerup-hud {
+      display: none; background: rgba(15, 23, 42, 0.92); border: 1.5px solid #38bdf8;
+      border-radius: 20px; padding: 3px 14px; color: #38bdf8; font-size: 12px; font-weight: bold;
+    }
 
     #boss-hud {
       display: none; background: rgba(127, 29, 29, 0.9); border: 1.5px solid #f87171;
@@ -66,6 +74,19 @@
     #boss-hp-bg { width: 100%; height: 6px; background: rgba(0,0,0,0.6); border-radius: 99px; margin-top: 3px; overflow: hidden; }
     #boss-hp-bar { width: 100%; height: 100%; background: #ef4444; }
 
+    /* نافذة استدعاء الملك للدفاع عن اللقب */
+    #summon-modal {
+      display: none; pointer-events: auto; position: fixed; top: 18%; left: 50%; transform: translateX(-50%);
+      background: linear-gradient(135deg, #1e293b, #0f172a); border: 2.5px solid #fbbf24;
+      border-radius: 16px; padding: 14px 20px; color: #fff; z-index: 9998; text-align: center;
+      box-shadow: 0 0 35px rgba(251, 191, 36, 0.8); min-width: 300px;
+    }
+    #summon-modal h3 { color: #fbbf24; font-size: 16px; margin-bottom: 6px; }
+    #summon-modal p { font-size: 12px; color: #e2e8f0; margin-bottom: 10px; }
+    .summon-btns { display: flex; gap: 10px; justify-content: center; }
+    .btn-defend { background: #16a34a; color: #fff; border: none; padding: 8px 14px; border-radius: 8px; font-weight: bold; font-size: 12px; cursor: pointer; }
+    .btn-forfeit { background: #dc2626; color: #fff; border: none; padding: 8px 14px; border-radius: 8px; font-weight: bold; font-size: 12px; cursor: pointer; }
+
     .leaderboard { min-width: 125px; font-size: 10px; }
     .leaderboard h4 { color: #fbbf24; margin-bottom: 3px; font-size: 11px; border-bottom: 1px solid rgba(255,255,255,0.15); padding-bottom: 2px; }
     .lb-row { display: flex; justify-content: space-between; margin: 2px 0; color: #e2e8f0; }
@@ -73,7 +94,7 @@
     .lb-gold { color: #fbbf24; font-weight: bold; text-shadow: 0 0 6px rgba(251,191,36,0.6); }
 
     #evo-banner {
-      position: absolute; top: 24%; left: 50%; transform: translate(-50%, -50%) scale(0.8);
+      position: absolute; top: 28%; left: 50%; transform: translate(-50%, -50%) scale(0.8);
       background: linear-gradient(135deg, #0284c7, #4f46e5);
       color: #fff; padding: 8px 20px; border-radius: 50px; font-size: 14px; font-weight: bold;
       box-shadow: 0 0 25px rgba(56, 189, 248, 0.9); opacity: 0; transition: all 0.3s ease; text-align: center;
@@ -132,7 +153,7 @@
 
   <div id="start-screen">
     <h1>AERO EVO WORLD</h1>
-    <p class="sub-p">20 مرحلة تطور • أنفاق سرية • وحش حارس • ترقية أسطورية</p>
+    <p class="sub-p">20 مرحلة • صناديق قدرات • ساحة الأبطال وعرش ملك اللعبة</p>
     <div class="start-row">
       <input type="text" id="player-name" placeholder="اكتب اسمك هنا..." maxlength="14" value="البطل" />
       <button id="play-btn" class="main-btn" type="button">ابدأ اللعب الآن</button>
@@ -140,9 +161,19 @@
   </div>
 
   <div id="gameover-screen" style="display:none;">
-    <h1 style="color:#fca5a5;">تم تدمير وحدتك!</h1>
+    <h1 style="color:#fca5a5;">انتهت المعركة!</h1>
     <p class="sub-p" id="final-stats">وصلت إلى المستوى 1</p>
     <button id="respawn-btn" class="main-btn" type="button">العب مرة أخرى</button>
+  </div>
+
+  <!-- نافذة استدعاء الملك للدفاع عن عرشه -->
+  <div id="summon-modal">
+    <h3>⚔️ استدعاء ملكي للدفاع عن العرش!</h3>
+    <p id="summon-text">البطل (حارس_السماء) وصل 3 نجوم ودخل ساحة الأبطال! أمامك <span id="summon-timer">15</span> ثانية:</p>
+    <div class="summon-btns">
+      <button class="btn-defend" id="defend-btn">🛡️ ادخل الساحة ودافع</button>
+      <button class="btn-forfeit" id="forfeit-btn">🏳️ تنازل عن اللقب</button>
+    </div>
   </div>
 
   <div id="hud" style="display:none;">
@@ -157,12 +188,15 @@
       </div>
 
       <div class="center-tools">
+        <div id="king-banner">👑 ملك اللعبة الحالي: لا يوجد بعد</div>
         <div class="tools-row">
           <button class="tool-btn" id="zoom-in-btn">🔍+</button>
           <button class="tool-btn" id="zoom-out-btn">🔍-</button>
           <button class="tool-btn" id="auto-ad-btn">🎯 تلقائي (45ث)</button>
           <button class="tool-btn" id="rebirth-btn">👑 ترقية ذهبية</button>
+          <button class="tool-btn" id="test-arena-btn" style="background:#7c3aed; border-color:#c4b5fd;">🏆 ساحة الأبطال</button>
         </div>
+        <div id="powerup-hud">⚡ قدرة مفعلة!</div>
         <div id="boss-hud">
           <div id="boss-title">💀 الوحش الحارس العملاق</div>
           <div id="boss-hp-bg"><div id="boss-hp-bar"></div></div>
