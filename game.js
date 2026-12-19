@@ -844,6 +844,7 @@
     if (owner.frozenUntil && now < owner.frozenUntil) return;
     const st = STAGES[owner.stage];
     let cooldown = isAuto ? st.cd * 0.85 : st.cd;
+    if (!isPlayer) cooldown *= (owner.stage <= 12 ? 1.30 : 1.20);
     if (isPlayer && player.activePower === "turbo" && now < player.powerUntil) cooldown *= 0.65;
     if (now - owner.lastShot < cooldown) return;
     owner.lastShot = now;
