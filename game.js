@@ -12,8 +12,7 @@
     appId: "1:53229291686:web:2883131137af77a5300c67",
     measurementId: "G-7DXLZN0H7P"
   };
-
-  let db = null;
+    let db = null;
   try {
     if (window.firebase && !firebase.apps.length) {
       firebase.initializeApp(firebaseConfig);
@@ -321,7 +320,6 @@
   const particles = [];
   const bots = [];
 
-  // مزامنة عرش ملك اللعبة وساحة الأبطال العالمية عبر Firebase
   if (db) {
     db.ref('globalKing').on('value', (snap) => {
       const val = snap.val();
@@ -337,7 +335,6 @@
       }
     });
 
-    // مراقبة دخول أي لاعب بشري حقيقي إلى ساحة الأبطال العالمية
     db.ref('arenaQueue').on('value', (snap) => {
       const data = snap.val() || {};
       const now = Date.now();
@@ -375,7 +372,6 @@
       myRef.onDisconnect().remove();
       db.ref(`arenaQueue/${myUid}`).onDisconnect().remove();
 
-      // الاستماع للاعبين الأونلاين في نفس الغرفة
       db.ref(`rooms/${currentRoomId}/players`).on('value', (pSnap) => {
         const pData = pSnap.val() || {};
         const tNow = Date.now();
@@ -392,7 +388,6 @@
         });
       });
 
-      // الاستماع للضربات القادمة من لاعبين أونلاين
       const hitsRef = db.ref(`rooms/${currentRoomId}/hits/${myUid}`);
       hitsRef.onDisconnect().remove();
       hitsRef.on('child_added', (hSnap) => {
@@ -662,15 +657,55 @@
     ctx.restore();
   }
 
+  // اختيار نقطة نزول آمنة وفاضية أو وسط لاعبين من نفس مستواك
+  function findSafeSpawn(targetStage) {
+    const st = STAGES[targetStage] || STAGES[0];
+    let bestX = 350, bestY = getTerrainY(350) - st.size * 0.65;
+    let bestScore = -999999;
+
+    for (let attempt = 0; attempt < 30; attempt++) {
+      let cx = 200 + Math.random() * (WORLD_WIDTH - 1600);
+      if (st.era === "land") cx = 200 + Math.random() * 2500;
+      else if (st.era === "sea") cx = 3300 + Math.random() * 2800;
+
+      const gy = getTerrainY(cx);
+      let cy = gy - st.size * 0.65;
+      if (st.era === "sea") cy = Math.max(SEA_LEVEL + 60, gy - 80);
+      else if (st.era === "air" || st.era === "future") cy = -300 - Math.random() * 450;
+
+      let minDist = 99999;
+      let dangerPenalty = 0;
+
+      bots.forEach(b => {
+        const d = Math.hypot(b.x - cx, b.y - cy);
+        if (d < minDist) minDist = d;
+        if (d < 650 && b.stage > targetStage) dangerPenalty += 5000;
+      });
+
+      Object.values(remotePlayers).forEach(rp => {
+        const d = Math.hypot(rp.x - cx, rp.y - cy);
+        if (d < minDist) minDist = d;
+        if (d < 650 && rp.stage > targetStage) dangerPenalty += 5000;
+      });
+
+      const score = minDist - dangerPenalty;
+      if (score > bestScore) {
+        bestScore = score;
+        bestX = cx;
+        bestY = cy;
+      }
+    }
+    return { x: bestX, y: bestY };
+  }
+
   function startGame(isRevive = false) {
-    enterFullscreenAndLandscape();
-    const n = document.getElementById('player-name').value.trim();
+    try { enterFullscreenAndLandscape(); } catch (e) {}
+    const nInput = document.getElementById('player-name');
+    const n = nInput ? nInput.value.trim() : "";
     if (n) player.name = n;
 
     inChampionsArena = false;
     if (!isRevive) {
-      player.x = 350;
-      player.y = getTerrainY(350) - STAGES[0].size * 0.65;
       player.vx = 0; player.vy = 0; player.facing = 1; player.tilt = 0;
       player.stage = 0; player.xp = 0; player.score = 0;
       player.rebirths = 0; player.stars = 0; player.rebirthReady = false;
@@ -682,18 +717,8 @@
         player.score = activeRun.score || 0;
         player.rebirths = activeRun.rebirths || 0;
         player.stars = Math.min(3, activeRun.stars || 0);
-        player.x = activeRun.x || 350;
-        player.y = activeRun.y || 0;
       }
     }
-
-    player.maxHp = getMaxHp(player);
-    player.hp = player.maxHp;
-    player.oxy = 100;
-    player.autoAimUntil = 0;
-    player.watchingAd = false;
-    player.activePower = null;
-    player.powerUntil = 0;
 
     if (orbs.length === 0) {
       for (let i = 0; i < 420; i++) orbs.push(spawnOrb());
@@ -704,6 +729,20 @@
     if (bots.length === 0) {
       for (let i = 0; i < 18; i++) bots.push(createBot(i, false));
     }
+
+    const safePos = findSafeSpawn(player.stage);
+    player.x = safePos.x;
+    player.y = safePos.y;
+    player.vx = 0;
+    player.vy = 0;
+
+    player.maxHp = getMaxHp(player);
+    player.hp = player.maxHp;
+    player.oxy = 100;
+    player.autoAimUntil = 0;
+    player.watchingAd = false;
+    player.activePower = null;
+    player.powerUntil = 0;
 
     bullets.length = 0;
     particles.length = 0;
@@ -759,8 +798,9 @@
     else player.stage = 18;
 
     player.xp = 0;
-    player.x = 450;
-    player.y = -350;
+    const safePos = findSafeSpawn(player.stage);
+    player.x = safePos.x;
+    player.y = safePos.y;
     player.maxHp = getMaxHp(player);
     player.hp = player.maxHp;
     player.oxy = 100;
