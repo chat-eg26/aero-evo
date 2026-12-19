@@ -124,43 +124,51 @@ const STAGES = [
   { lvl: 17, name: "سفينة حربية مدارية",  era: "future", xp: 4000, hp: 2000, dmg: 148, size: 60, spd: 7.6, color: "#fb923c", cd: 168, img: "تنزيل (19).jpeg" },
   { lvl: 18, name: "مدمرة كواكب",         era: "future", xp: 4700, hp: 2350, dmg: 168, size: 65, spd: 7.5, color: "#f97316", cd: 165, img: "تنزيل (16).jpeg" },
   { lvl: 19, name: "التنين الآلي الأسطوري",era: "future", xp: 5500, hp: 2800, dmg: 190, size: 70, spd: 8.0, color: "#ef4444", cd: 162, img: "تنزيل (17).jpeg" },
-  { lvl: 20, name: "إمبراطور المجرة 👑",  era: "future", xp: 6500, hp: 3500, dmg: 220, size: 76, spd: 8.3, color: "#fbbf24", cd: 160, img: "تنزيل (18).jpeg" }
+  { lvl: 20, name: "إمبراطور المجرة 👑",  era: "future", xp: 6500, hp: 3500, dmg: 220, size: 94, spd: 8.3, color: "#fbbf24", cd: 160, img: "تنزيل (18).jpeg" }
 ];
+
+// إزالة الخلفية البيضاء من الصور تلقائياً
+function removeWhiteBg(img) {
+  const off = document.createElement('canvas');
+  const w = img.naturalWidth, h = img.naturalHeight;
+  off.width = w; off.height = h;
+  const octx = off.getContext('2d');
+  octx.drawImage(img, 0, 0);
+  const imgData = octx.getImageData(0, 0, w, h);
+  const d = imgData.data;
+  const vis = new Uint8Array(w * h);
+  const stack = [];
+  for (let x = 0; x < w; x++) stack.push(x, (h - 1) * w + x);
+  for (let y = 0; y < h; y++) stack.push(y * w, y * w + (w - 1));
+  while (stack.length > 0) {
+    const p = stack.pop();
+    if (vis[p]) continue;
+    vis[p] = 1;
+    const i = p * 4;
+    if (d[i] > 230 && d[i + 1] > 230 && d[i + 2] > 230) {
+      d[i + 3] = 0;
+      const x = p % w, y = (p / w) | 0;
+      if (x > 0) stack.push(p - 1);
+      if (x < w - 1) stack.push(p + 1);
+      if (y > 0) stack.push(p - w);
+      if (y < h - 1) stack.push(p + w);
+    }
+  }
+  octx.putImageData(imgData, 0, 0);
+  return off;
+}
 
 const spriteCache = {};
 STAGES.forEach((st, idx) => {
   const img = new Image();
   img.src = encodeURI(st.img);
-  img.onload = () => {
-    const off = document.createElement('canvas');
-    const w = img.naturalWidth, h = img.naturalHeight;
-    off.width = w; off.height = h;
-    const octx = off.getContext('2d');
-    octx.drawImage(img, 0, 0);
-    const imgData = octx.getImageData(0, 0, w, h);
-    const d = imgData.data;
-    const vis = new Uint8Array(w * h);
-    const stack = [];
-    for (let x = 0; x < w; x++) stack.push(x, (h - 1) * w + x);
-    for (let y = 0; y < h; y++) stack.push(y * w, y * w + (w - 1));
-    while (stack.length > 0) {
-      const p = stack.pop();
-      if (vis[p]) continue;
-      vis[p] = 1;
-      const i = p * 4;
-      if (d[i] > 230 && d[i + 1] > 230 && d[i + 2] > 230) {
-        d[i + 3] = 0;
-        const x = p % w, y = (p / w) | 0;
-        if (x > 0) stack.push(p - 1);
-        if (x < w - 1) stack.push(p + 1);
-        if (y > 0) stack.push(p - w);
-        if (y < h - 1) stack.push(p + w);
-      }
-    }
-    octx.putImageData(imgData, 0, 0);
-    spriteCache[idx] = off;
-  };
+  img.onload = () => { spriteCache[idx] = removeWhiteBg(img); };
 });
+
+let bossSprite = null;
+const bossImg = new Image();
+bossImg.src = "image_95ab3e3f.jpg";
+bossImg.onload = () => { bossSprite = removeWhiteBg(bossImg); };
 
 function getTerrainY(x) {
   if (x < 3000) return 140 + Math.sin(x * 0.004) * 90 + Math.cos(x * 0.009) * 40;
@@ -189,12 +197,14 @@ const hideouts = [
   { x: 8040, y: -320, r: 90, type: "bunker", label: "⛰️ مخبأ جبلي" }
 ];
 
+// صناديق القدرات الـ 6 (بما فيهم صندوق الخبرة الذكي الجديد)
 const POWERUP_TYPES = [
-  { id: "freeze", icon: "❄️", name: "تجميد الأعداء", color: "#38bdf8", duration: 8000 },
-  { id: "slow",   icon: "⏳", name: "إبطاء الجميع 50%", color: "#a855f7", duration: 8000 },
-  { id: "turbo",  icon: "⚡", name: "سرعة خارقة +45%", color: "#facc15", duration: 8000 },
-  { id: "power",  icon: "🔥", name: "قوة مضاعفة ×2", color: "#ef4444", duration: 8000 },
-  { id: "shield", icon: "🛡️", name: "درع حماية كامل", color: "#22c55e", duration: 7000 }
+  { id: "xp_boost", icon: "🎁", name: "صندوق خبرة XP",     color: "#f59e0b", duration: 0 },
+  { id: "freeze",   icon: "❄️", name: "تجميد الأعداء",     color: "#38bdf8", duration: 8000 },
+  { id: "slow",     icon: "⏳", name: "إبطاء الجميع 50%",  color: "#a855f7", duration: 8000 },
+  { id: "turbo",    icon: "⚡", name: "سرعة خارقة +45%",   color: "#facc15", duration: 8000 },
+  { id: "power",    icon: "🔥", name: "قوة مضاعفة ×2",     color: "#ef4444", duration: 8000 },
+  { id: "shield",   icon: "🛡️", name: "درع حماية كامل",    color: "#22c55e", duration: 7000 }
 ];
 const crates = [];
 function spawnCrate() {
@@ -211,14 +221,13 @@ const clouds = Array.from({ length: 35 }, () => ({
 }));
 
 let boss = {
-  x: 10050, y: getTerrainY(10050) - 95,
+  x: 10050, y: getTerrainY(10050) - 105,
   hp: 15000, maxHp: 15000, alive: true, respawnTimer: 0,
   aggroTarget: null, aggroTimer: 0, lastShot: 0, facing: -1
 };
-
 let globalKing = { name: "حارس_السماء", stars: 3, defenses: 1, isPlayer: false };
 let inChampionsArena = false;
-let arenaPrepUntil = 0; // 3 ثواني استعداد قبل بدء القتال في الساحة
+let arenaPrepUntil = 0;
 let summonInterval = null;
 let screenShake = 0;
 
@@ -259,7 +268,7 @@ function spawnOrb(cx, cy, cval, forceStar = false) {
     const cols = ["#facc15", "#4ade80", "#c084fc"];
     color = cols[Math.floor(Math.random() * cols.length)];
     val = 24;
-    if (color === "#facc15" || forceStar) isStar = true; // الذهب الأصفر يظهر على شكل نجمة
+    if (color === "#facc15" || forceStar) isStar = true;
   }
   return { x: ox, y: oy, r: isStar ? 10 : 8, color, val, pulse: Math.random() * 6, isStar };
 }
@@ -286,7 +295,7 @@ function createBot(id, isEliteChampion = false, customX = null, customY = null) 
     rebirths: 0, stars: isEliteChampion ? 3 : 0, isElite: isEliteChampion,
     lastShot: 0, hitCd: 0, hidden: false, grounded: false, provokedByPlayer: isEliteChampion,
     frozenUntil: 0,
-    bossHunter: !isEliteChampion && (id % 3 === 0) // ثلث البوتات يهاجم الوحش الحارس لو قرب منه
+    bossHunter: !isEliteChampion && (id % 3 === 0)
   };
 }
 
@@ -329,11 +338,10 @@ function updateTargetsBar() {
 // الدخول إلى ساحة الأبطال (توزيع متباعد + بوت احتياطي جاهز إذا لم يوجد بشر كافون)
 function enterChampionsArena(isKingDefending = false, onlineHumanChallengers = 0) {
   inChampionsArena = true;
-  arenaPrepUntil = Date.now() + 3000; // 3 ثواني استعداد للمناورة قبل بدء إطلاق النار
+  arenaPrepUntil = Date.now() + 3000;
   bullets.length = 0;
   bots.length = 0;
 
-  // نقاط توزيع متباعدة داخل الساحة (من 3750 إلى 5850)
   const spawnPoints = [
     { x: 3780, y: -350 },
     { x: 5820, y: -350 },
@@ -350,7 +358,6 @@ function enterChampionsArena(isKingDefending = false, onlineHumanChallengers = 0
   player.hp = player.maxHp;
   player.oxy = 100;
 
-  // لو مفيش لاعبين أونلاين كافيين، ننزل بوتات أبطال قوية (من 1 إلى 4 حسب عدد البشر)
   const botsNeeded = onlineHumanChallengers >= 2 ? 0 : (onlineHumanChallengers === 1 ? 1 : 3);
   for (let i = 0; i < botsNeeded; i++) {
     const pt = spawnPoints[(i + 1) % spawnPoints.length];
@@ -402,7 +409,6 @@ document.getElementById('forfeit-btn').addEventListener('click', () => {
   showBanner("🏳️ تنازلت عن اللقب وبقيت في غرفتك.", "linear-gradient(135deg, #475569, #1e293b)");
 });
 
-// زرار التجربة (يبقى شغال للتجربة الفورية)
 document.getElementById('test-arena-btn').addEventListener('click', () => {
   if (!gameStarted) return;
   if (globalKing.isPlayer && !inChampionsArena) {
@@ -415,7 +421,6 @@ document.getElementById('test-arena-btn').addEventListener('click', () => {
   }
 });
 
-// دالة رسم النجمة الذهبية المتوهجة
 function drawGoldStar(cx, cy, spikes, outerRadius, innerRadius, color) {
   let rot = Math.PI / 2 * 3;
   let x = cx, y = cy;
@@ -445,114 +450,40 @@ function drawGoldStar(cx, cy, spikes, outerRadius, innerRadius, color) {
   ctx.restore();
 }
 
-// دالة رسم الوحش الحارس العملاق (تنين آلي أسطوري بأجنحة وقرون وعين متوهجة)
 function drawBossMonster() {
   if (!boss.alive) return;
-  const t = Date.now() * 0.006;
-  const flap = Math.sin(t) * 28;
   const angry = Boolean(boss.aggroTarget);
 
   ctx.save();
   ctx.translate(boss.x, boss.y);
 
-  // هالة طاقة حول الوحش
-  const auraGrad = ctx.createRadialGradient(0, 0, 20, 0, 0, 125);
-  auraGrad.addColorStop(0, angry ? "rgba(239, 68, 68, 0.35)" : "rgba(251, 191, 36, 0.2)");
+  const auraGrad = ctx.createRadialGradient(0, 0, 20, 0, 0, 145);
+  auraGrad.addColorStop(0, angry ? "rgba(239, 68, 68, 0.4)" : "rgba(56, 189, 248, 0.25)");
   auraGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
   ctx.fillStyle = auraGrad;
-  ctx.beginPath(); ctx.arc(0, 0, 125, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(0, 0, 145, 0, Math.PI * 2); ctx.fill();
 
   ctx.save();
-  ctx.scale(boss.facing, 1);
+  ctx.scale(-boss.facing, 1);
 
-  // الجناح الخلفي
-  ctx.fillStyle = angry ? "#7f1d1d" : "#451a03";
-  ctx.beginPath();
-  ctx.moveTo(-10, -20);
-  ctx.quadraticCurveTo(-85, -110 + flap, -135, -35 + flap);
-  ctx.lineTo(-70, 5);
-  ctx.closePath();
-  ctx.fill();
-
-  // الذيل المدرع
-  ctx.strokeStyle = angry ? "#dc2626" : "#b45309";
-  ctx.lineWidth = 14;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(-55, 25);
-  ctx.quadraticCurveTo(-110, 45 + Math.sin(t) * 15, -145, 10 - Math.sin(t) * 15);
-  ctx.stroke();
-
-  // الجسم المدرع الرئيسي
-  const bodyGrad = ctx.createLinearGradient(-70, -70, 70, 70);
-  bodyGrad.addColorStop(0, angry ? "#991b1b" : "#78350f");
-  bodyGrad.addColorStop(0.5, angry ? "#dc2626" : "#b45309");
-  bodyGrad.addColorStop(1, "#1e293b");
-  ctx.fillStyle = bodyGrad;
-  ctx.beginPath();
-  ctx.ellipse(0, 10, 78, 56, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = "#fbbf24";
-  ctx.lineWidth = 3;
-  ctx.stroke();
-
-  // درع الصدر المتوهج
-  ctx.fillStyle = angry ? "#fca5a5" : "#fde047";
-  ctx.beginPath();
-  ctx.ellipse(22, 18, 34, 24, 0.2, 0, Math.PI * 2);
-  ctx.fill();
-
-  // الرأس والقرون الذهبية
-  ctx.fillStyle = "#0f172a";
-  ctx.beginPath();
-  ctx.moveTo(35, -35);
-  ctx.lineTo(95, -20);
-  ctx.lineTo(85, 18);
-  ctx.lineTo(30, 10);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = "#fbbf24";
-  ctx.lineWidth = 2.5;
-  ctx.stroke();
-
-  // القرون العملاقة
-  ctx.fillStyle = "#fbbf24";
-  ctx.beginPath();
-  ctx.moveTo(45, -32);
-  ctx.quadraticCurveTo(20, -85, -10, -75);
-  ctx.quadraticCurveTo(25, -55, 58, -28);
-  ctx.fill();
-
-  // العين المرعبة المتوهجة
-  ctx.fillStyle = angry ? "#ff0000" : "#38bdf8";
-  ctx.shadowColor = angry ? "#ef4444" : "#38bdf8";
-  ctx.shadowBlur = 15;
-  ctx.beginPath();
-  ctx.arc(68, -14, 8, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.shadowBlur = 0;
-
-  // الجناح الأمامي المتحرك
-  ctx.fillStyle = angry ? "#b91c1c" : "#92400e";
-  ctx.strokeStyle = "#fbbf24";
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(-5, -10);
-  ctx.quadraticCurveTo(-60, -125 - flap, -125, -55 - flap);
-  ctx.lineTo(-50, 15);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
+  if (bossSprite) {
+    const aspect = bossSprite.width / bossSprite.height;
+    const drawH = 220;
+    const drawW = drawH * aspect;
+    ctx.drawImage(bossSprite, -drawW / 2, -drawH / 2, drawW, drawH);
+  } else {
+    ctx.fillStyle = angry ? "#dc2626" : "#b45309";
+    ctx.beginPath(); ctx.arc(0, 0, 88, 0, Math.PI * 2); ctx.fill();
+  }
   ctx.restore();
 
-  // اسم الوحش وحالته فوق رأسه
   ctx.fillStyle = "#fff";
   ctx.font = "bold 14px system-ui";
   ctx.textAlign = "center";
-  ctx.fillText(angry ? "🔥 التنين الحارس (غاضب ويهاجم!)" : "🐉 التنين الحارس العملاق", 0, -105);
+  ctx.fillText(angry ? "🔥 التنين الحارس (غاضب ويهاجم!)" : "🐉 التنين الحارس العملاق", 0, -125);
   ctx.restore();
 }
+
 function resetGame() {
   enterFullscreenAndLandscape();
   const n = document.getElementById('player-name').value.trim();
@@ -574,7 +505,7 @@ function resetGame() {
   for (let i = 0; i < 420; i++) orbs.push(spawnOrb());
 
   crates.length = 0;
-  for (let i = 0; i < 14; i++) crates.push(spawnCrate());
+  for (let i = 0; i < 16; i++) crates.push(spawnCrate());
 
   bots.length = 0;
   for (let i = 0; i < 20; i++) bots.push(createBot(i, false));
@@ -608,32 +539,38 @@ document.getElementById('auto-ad-btn').addEventListener('click', () => {
   }, 150);
 });
 
+// الترقية الذهبية المتدرجة (أول ترقية 15، التانية 17، التالتة 19)
 document.getElementById('rebirth-btn').addEventListener('click', () => {
   if (!player.rebirthReady) return;
   player.rebirths++;
   player.rebirthReady = false;
   player.stars = 0;
-  player.stage = 0;
+
+  if (player.rebirths === 1) player.stage = 14;      // المستوى 15
+  else if (player.rebirths === 2) player.stage = 16; // المستوى 17
+  else player.stage = 18;                            // المستوى 19
+
   player.xp = 0;
   player.x = 450;
-  player.y = getTerrainY(450) - STAGES[0].size * 0.65;
+  player.y = -350;
   player.maxHp = getMaxHp(player);
   player.hp = player.maxHp;
   player.oxy = 100;
   document.getElementById('rebirth-btn').style.display = 'none';
   updateTargetsBar();
   playSfx('evo');
-  showBanner(`👑 ترقية أسطورية #${player.rebirths}! عدت للمستوى 1 بقوة خارقة واسم ذهبي!`, "linear-gradient(135deg, #eab308, #b45309)");
+  const newLvl = STAGES[player.stage].lvl;
+  showBanner(`👑 ترقية ذهبية #${player.rebirths}! انطلقت مباشرة من المستوى ${newLvl} بقوة خارقة!`, "linear-gradient(135deg, #eab308, #b45309)");
 });
-
 let moveTouch = { id: null, sx: 0, sy: 0, dx: 0, dy: 0 };
 let aimTouch = { id: null, sx: 0, sy: 0, angle: 0, active: false };
 const keys = {};
 
+// التحرك باللمس من أي نقطة في الشاشة زي الأول
 canvas.addEventListener('touchstart', (e) => {
   if (!gameStarted) return;
   for (const t of e.changedTouches) {
-    if (t.clientX < canvas.width * 0.55 && moveTouch.id === null) {
+    if (moveTouch.id === null) {
       moveTouch = { id: t.identifier, sx: t.clientX, sy: t.clientY, dx: 0, dy: 0 };
     }
   }
@@ -908,6 +845,7 @@ function updatePhysics(ent, isPlayer, ix, iy) {
   ent.hidden = Boolean(hideout || deepStealth || (isPlayer && player.watchingAd));
   return hideout;
 }
+
 function drawWorld() {
   const skyGrad = ctx.createLinearGradient(0, SKY_TOP, 0, SEA_LEVEL + 100);
   if (inChampionsArena) {
@@ -1122,6 +1060,9 @@ function loop() {
         orbs[i] = spawnOrb();
         player.xp += o.val;
         player.score += o.val;
+        if (player.stage === 19) {
+          player.hp = Math.min(player.maxHp, player.hp + o.val * 1.8);
+        }
         playSfx('orb');
         checkEvolution();
       }
@@ -1130,18 +1071,38 @@ function loop() {
     for (let i = crates.length - 1; i >= 0; i--) {
       const c = crates[i];
       if (Math.hypot(player.x - c.x, player.y - c.y) < st.size + 24) {
-        player.activePower = c.type.id;
-        player.powerUntil = now + c.type.duration;
-        playSfx(c.type.id === "freeze" ? 'freeze' : 'powerup');
-        spawnExplosion(c.x, c.y, c.type.color, 18);
+        if (c.type.id === "xp_boost") {
+          const curLvl = player.stage + 1;
+          let pct = 1.0;
+          if (curLvl <= 10) pct = 1.0;
+          else if (curLvl <= 15) pct = 0.50;
+          else if (curLvl <= 17) pct = 0.25;
+          else pct = 0.12;
 
-        if (c.type.id === "freeze") {
-          bots.forEach(b => {
-            if (Math.hypot(b.x - player.x, b.y - player.y) < 750) b.frozenUntil = now + 4500;
-          });
-          showBanner("❄️ موجة تجميد! تم تجميد جميع الأعداء القريبين!", "linear-gradient(135deg, #0284c7, #38bdf8)");
+          const gainedXp = Math.floor(st.xp * pct);
+          player.xp += gainedXp;
+          player.score += gainedXp;
+          if (player.stage === 19) {
+            player.hp = Math.min(player.maxHp, player.hp + player.maxHp * 0.25);
+          }
+          playSfx('evo');
+          spawnExplosion(c.x, c.y, "#f59e0b", 22);
+          showBanner(`🎁 صندوق خبرة! +${gainedXp} XP (${Math.round(pct * 100)}% من المستوى)`, "linear-gradient(135deg, #d97706, #f59e0b)");
+          checkEvolution();
         } else {
-          showBanner(`${c.type.icon} حصلت على قدرة: ${c.type.name}!`, "linear-gradient(135deg, #4f46e5, #0ea5e9)");
+          player.activePower = c.type.id;
+          player.powerUntil = now + c.type.duration;
+          playSfx(c.type.id === "freeze" ? 'freeze' : 'powerup');
+          spawnExplosion(c.x, c.y, c.type.color, 18);
+
+          if (c.type.id === "freeze") {
+            bots.forEach(b => {
+              if (Math.hypot(b.x - player.x, b.y - player.y) < 750) b.frozenUntil = now + 4500;
+            });
+            showBanner("❄️ موجة تجميد! تم تجميد جميع الأعداء القريبين!", "linear-gradient(135deg, #0284c7, #38bdf8)");
+          } else {
+            showBanner(`${c.type.icon} حصلت على قدرة: ${c.type.name}!`, "linear-gradient(135deg, #4f46e5, #0ea5e9)");
+          }
         }
         crates[i] = spawnCrate();
       }
@@ -1186,8 +1147,6 @@ function loop() {
         if (b.bossHunter && boss.alive && b.stage >= 8 && Math.hypot(boss.x - b.x, boss.y - b.y) < 650) {
           target = boss;
           attackBoss = true;
-        } else if (player.stage === 19 && !player.hidden && Math.hypot(player.x - b.x, player.y - b.y) < 1100) {
-          target = player;
         } else if (!player.hidden && (player.stage >= 3 || b.provokedByPlayer)) {
           const dp = Math.hypot(player.x - b.x, player.y - b.y);
           if (dp < minD) { minD = dp; target = player; }
@@ -1197,7 +1156,6 @@ function loop() {
           for (let j = 0; j < bots.length; j++) {
             if (i === j || bots[j].hidden) continue;
             const distB = Math.hypot(bots[j].x - b.x, bots[j].y - b.y);
-            if (bots[j].stage === 19 && distB < 1200) { target = bots[j]; break; }
             if (distB < minD) { minD = distB; target = bots[j]; }
           }
         }
