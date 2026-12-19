@@ -4,8 +4,8 @@
   // تهيئة Firebase و Google Analytics لمشروعك
   const firebaseConfig = {
     apiKey: "AIzaSyCwJapIvecXrpoZMqnkkl3f7B1sPxCKndA",
-    authDomain: "firebaseapp.com",
-    databaseURL: "https://firebaseio.com",
+    authDomain: "aero-evo-world.firebaseapp.com",
+    databaseURL: "https://aero-evo-world-default-rtdb.firebaseio.com",
     projectId: "aero-evo-world",
     storageBucket: "aero-evo-world.firebasestorage.app",
     messagingSenderId: "53229291686",
