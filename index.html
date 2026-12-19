@@ -102,7 +102,7 @@
 
   <div id="start-screen">
     <h1>AERO EVO WORLD</h1>
-    <p class="sub-p">20 مرحلة تطور • دهس وتصادم واقعي • معركة مفتوحة</p>
+    <p class="sub-p">20 مرحلة تطور • صور حقيقية • معركة مفتوحة</p>
     <div class="start-row">
       <input type="text" id="player-name" placeholder="اكتب اسمك هنا..." maxlength="14" value="البطل" />
       <button id="play-btn" class="main-btn" type="button">ابدأ اللعب الآن</button>
@@ -186,41 +186,87 @@
     const SEA_LEVEL = 220;
     const SEA_BOTTOM = 950;
 
-    // 20 مرحلة تطور (أضفنا خاصية imgUrl لكل مرحلة لربط الصور الحقيقية فيها مباشرة!)
+    // 20 مرحلة تطور مربوطة بأسماء ملفات الصور في مستودعك بالترتيب الصحيح
     const STAGES = [
-      { lvl: 1,  name: "جندي مشاة",           era: "land",   xp: 50,   hp: 100, dmg: 14, size: 18, spd: 4.5, color: "#22c55e", rate: 24, imgUrl: "" },
-      { lvl: 2,  name: "جندي صاعقة مدرع",     era: "land",   xp: 100,  hp: 135, dmg: 18, size: 20, spd: 4.8, color: "#16a34a", rate: 22, imgUrl: "" },
-      { lvl: 3,  name: "سيارة استطلاع مدرعة", era: "land",   xp: 170,  hp: 180, dmg: 22, size: 24, spd: 5.6, color: "#84cc16", rate: 20, imgUrl: "" },
-      { lvl: 4,  name: "دبابة قتالية خفيفة",  era: "land",   xp: 260,  hp: 250, dmg: 28, size: 28, spd: 4.9, color: "#eab308", rate: 22, imgUrl: "" },
-      { lvl: 5,  name: "دبابة عملاقة ثقيلة",  era: "land",   xp: 370,  hp: 330, dmg: 35, size: 32, spd: 4.6, color: "#ca8a04", rate: 23, imgUrl: "" },
+      { lvl: 1,  name: "جندي مشاة",           era: "land",   xp: 50,   hp: 100, dmg: 14, size: 22, spd: 4.5, color: "#22c55e", rate: 24, imgUrl: "تنزيل.jpeg" },
+      { lvl: 2,  name: "جندي صاعقة مدرع",     era: "land",   xp: 100,  hp: 135, dmg: 18, size: 24, spd: 4.8, color: "#16a34a", rate: 22, imgUrl: "تنزيل (1).jpeg" },
+      { lvl: 3,  name: "سيارة استطلاع مدرعة", era: "land",   xp: 170,  hp: 180, dmg: 22, size: 30, spd: 5.6, color: "#84cc16", rate: 20, imgUrl: "تنزيل (2).jpeg" },
+      { lvl: 4,  name: "دبابة قتالية خفيفة",  era: "land",   xp: 260,  hp: 250, dmg: 28, size: 34, spd: 4.9, color: "#eab308", rate: 22, imgUrl: "تنزيل (3).jpeg" },
+      { lvl: 5,  name: "دبابة عملاقة ثقيلة",  era: "land",   xp: 370,  hp: 330, dmg: 35, size: 38, spd: 4.6, color: "#ca8a04", rate: 23, imgUrl: "تنزيل (4).jpeg" },
 
-      { lvl: 6,  name: "مدرعة برمائية",       era: "sea",    xp: 490,  hp: 400, dmg: 40, size: 30, spd: 5.2, color: "#14b8a6", rate: 20, imgUrl: "" },
-      { lvl: 7,  name: "زورق صواريخ سريع",    era: "sea",    xp: 640,  hp: 470, dmg: 46, size: 32, spd: 6.0, color: "#06b6d4", rate: 18, imgUrl: "" },
-      { lvl: 8,  name: "غواصة شبحية (تغوص)",  era: "sea",    xp: 810,  hp: 550, dmg: 54, size: 35, spd: 5.6, color: "#0284c7", rate: 18, stealth: true, imgUrl: "" },
-      { lvl: 9,  name: "مدمرة بحرية",         era: "sea",    xp: 1000, hp: 650, dmg: 64, size: 39, spd: 5.4, color: "#2563eb", rate: 17, imgUrl: "" },
-      { lvl: 10, name: "حاملة طائرات عملاقة", era: "sea",    xp: 1250, hp: 780, dmg: 75, size: 44, spd: 5.0, color: "#1d4ed8", rate: 16, imgUrl: "" },
+      { lvl: 6,  name: "مدرعة برمائية",       era: "sea",    xp: 490,  hp: 400, dmg: 40, size: 36, spd: 5.2, color: "#14b8a6", rate: 20, imgUrl: "تنزيل (5).jpeg" },
+      { lvl: 7,  name: "زورق صواريخ سريع",    era: "sea",    xp: 640,  hp: 470, dmg: 46, size: 38, spd: 6.0, color: "#06b6d4", rate: 18, imgUrl: "تنزيل (6).jpeg" },
+      { lvl: 8,  name: "غواصة شبحية (تغوص)",  era: "sea",    xp: 810,  hp: 550, dmg: 54, size: 42, spd: 5.6, color: "#0284c7", rate: 18, stealth: true, imgUrl: "تنزيل (7).jpeg" },
+      { lvl: 9,  name: "مدمرة بحرية",         era: "sea",    xp: 1000, hp: 650, dmg: 64, size: 46, spd: 5.4, color: "#2563eb", rate: 17, imgUrl: "تنزيل (8).jpeg" },
+      { lvl: 10, name: "حاملة طائرات عملاقة", era: "sea",    xp: 1250, hp: 780, dmg: 75, size: 52, spd: 5.0, color: "#1d4ed8", rate: 16, imgUrl: "تنزيل (9).jpeg" },
 
-      { lvl: 11, name: "مسيّرة برمائية",       era: "air",    xp: 1500, hp: 850,  dmg: 82,  size: 34, spd: 6.2, color: "#38bdf8", rate: 15, stealth: true, imgUrl: "" },
-      { lvl: 12, name: "مسيّرة قتالية ثقيلة",  era: "air",    xp: 1800, hp: 950,  dmg: 92,  size: 37, spd: 6.5, color: "#6366f1", rate: 14, imgUrl: "" },
-      { lvl: 13, name: "مروحية أباتشي",       era: "air",    xp: 2150, hp: 1080, dmg: 105, size: 41, spd: 6.6, color: "#8b5cf6", rate: 13, imgUrl: "" },
-      { lvl: 14, name: "مقاتلة نفاثة شبحية",  era: "air",    xp: 2550, hp: 1250, dmg: 120, size: 44, spd: 7.4, color: "#d946ef", rate: 12, imgUrl: "" },
-      { lvl: 15, name: "قاذفة استراتيجية",    era: "air",    xp: 3000, hp: 1450, dmg: 135, size: 48, spd: 7.0, color: "#ec4899", rate: 12, imgUrl: "" },
+      { lvl: 11, name: "مسيّرة برمائية",       era: "air",    xp: 1500, hp: 850,  dmg: 82,  size: 40, spd: 6.2, color: "#38bdf8", rate: 15, stealth: true, imgUrl: "تنزيل (10).jpeg" },
+      { lvl: 12, name: "مسيّرة قتالية ثقيلة",  era: "air",    xp: 1800, hp: 950,  dmg: 92,  size: 44, spd: 6.5, color: "#6366f1", rate: 14, imgUrl: "تنزيل (11).jpeg" },
+      { lvl: 13, name: "مروحية أباتشي",       era: "air",    xp: 2150, hp: 1080, dmg: 105, size: 48, spd: 6.6, color: "#8b5cf6", rate: 13, imgUrl: "تنزيل (12).jpeg" },
+      { lvl: 14, name: "مقاتلة نفاثة شبحية",  era: "air",    xp: 2550, hp: 1250, dmg: 120, size: 50, spd: 7.4, color: "#d946ef", rate: 12, imgUrl: "تنزيل (13).jpeg" },
+      { lvl: 15, name: "قاذفة استراتيجية",    era: "air",    xp: 3000, hp: 1450, dmg: 135, size: 54, spd: 7.0, color: "#ec4899", rate: 12, imgUrl: "تنزيل (14).jpeg" },
 
-      { lvl: 16, name: "مقاتلة بلازما",       era: "future", xp: 3500, hp: 1680, dmg: 155, size: 50, spd: 7.6, color: "#f43f5e", rate: 11, imgUrl: "" },
-      { lvl: 17, name: "سفينة حربية مدارية",  era: "future", xp: 4100, hp: 1950, dmg: 175, size: 54, spd: 7.5, color: "#fb923c", rate: 10, imgUrl: "" },
-      { lvl: 18, name: "مدمرة كواكب",         era: "future", xp: 4800, hp: 2300, dmg: 200, size: 58, spd: 7.4, color: "#f97316", rate: 10, imgUrl: "" },
-      { lvl: 19, name: "التنين الآلي الأسطوري",era: "future", xp: 5600, hp: 2700, dmg: 235, size: 62, spd: 7.9, color: "#ef4444", rate: 9, imgUrl: "" },
-      { lvl: 20, name: "إمبراطور المجرة 👑",  era: "future", xp: 99999,hp: 3400, dmg: 280, size: 68, spd: 8.2, color: "#fbbf24", rate: 8, imgUrl: "" }
+      { lvl: 16, name: "مقاتلة بلازما",       era: "future", xp: 3500, hp: 1680, dmg: 155, size: 56, spd: 7.6, color: "#f43f5e", rate: 11, imgUrl: "تنزيل (15).jpeg" },
+      { lvl: 17, name: "سفينة حربية مدارية",  era: "future", xp: 4100, hp: 1950, dmg: 175, size: 60, spd: 7.5, color: "#fb923c", rate: 10, imgUrl: "تنزيل (19).jpeg" },
+      { lvl: 18, name: "مدمرة كواكب",         era: "future", xp: 4800, hp: 2300, dmg: 200, size: 65, spd: 7.4, color: "#f97316", rate: 10, imgUrl: "تنزيل (16).jpeg" },
+      { lvl: 19, name: "التنين الآلي الأسطوري",era: "future", xp: 5600, hp: 2700, dmg: 235, size: 70, spd: 7.9, color: "#ef4444", rate: 9, imgUrl: "تنزيل (17).jpeg" },
+      { lvl: 20, name: "إمبراطور المجرة 👑",  era: "future", xp: 99999,hp: 3400, dmg: 280, size: 76, spd: 8.2, color: "#fbbf24", rate: 8, imgUrl: "تنزيل (18).jpeg" }
     ];
 
-    // نظام تحميل وتخزين الصور في الذاكرة (Sprite Cache) لمنع التهنيج نهائياً
+    // دالة ذكية لإزالة الخلفية البيضاء المحيطة بالصورة وحفظها في الذاكرة (Smart Edge Flood-Fill)
     const spriteCache = {};
+    function processTransparentSprite(img, idx) {
+      const off = document.createElement('canvas');
+      const w = img.naturalWidth;
+      const h = img.naturalHeight;
+      off.width = w;
+      off.height = h;
+      const octx = off.getContext('2d');
+      octx.drawImage(img, 0, 0);
+
+      const imgData = octx.getImageData(0, 0, w, h);
+      const data = imgData.data;
+      const visited = new Uint8Array(w * h);
+      const stack = [];
+
+      function isWhite(i) {
+        return data[i] > 232 && data[i + 1] > 232 && data[i + 2] > 232;
+      }
+
+      // البدء من حواف الصورة الأربعة لإزالة الخلفية الخارجية فقط
+      for (let x = 0; x < w; x++) {
+        stack.push(x, (h - 1) * w + x);
+      }
+      for (let y = 0; y < h; y++) {
+        stack.push(y * w, y * w + (w - 1));
+      }
+
+      while (stack.length > 0) {
+        const pos = stack.pop();
+        if (visited[pos]) continue;
+        visited[pos] = 1;
+
+        const pIdx = pos * 4;
+        if (isWhite(pIdx)) {
+          data[pIdx + 3] = 0; // جعل البكسل شفافاً تماماً
+          const x = pos % w;
+          const y = (pos / w) | 0;
+          if (x > 0) stack.push(pos - 1);
+          if (x < w - 1) stack.push(pos + 1);
+          if (y > 0) stack.push(pos - w);
+          if (y < h - 1) stack.push(pos + w);
+        }
+      }
+
+      octx.putImageData(imgData, 0, 0);
+      spriteCache[idx] = off;
+    }
+
     STAGES.forEach((st, idx) => {
       if (st.imgUrl) {
         const img = new Image();
-        img.crossOrigin = "anonymous";
-        img.src = st.imgUrl;
-        spriteCache[idx] = img;
+        img.src = encodeURI(st.imgUrl);
+        img.onload = () => processTransparentSprite(img, idx);
       }
     });
 
@@ -229,7 +275,6 @@
       return 240 + mainWave;
     }
 
-    // حساب زاوية ميلان الأرض (Slope) لكي تمشي الدبابة بثبات على التلال
     function getTerrainSlope(x) {
       const y1 = getTerrainY(x - 10);
       const y2 = getTerrainY(x + 10);
@@ -413,7 +458,6 @@
       }
     }
 
-    // معالجة التصادم والدهس والارتداد بين أي وحدتين
     function handleUnitCollision(unitA, unitB) {
       if (unitA.hidden || unitB.hidden) return;
       const stA = STAGES[unitA.stage];
@@ -428,25 +472,22 @@
         const ny = dy / dist;
         const overlap = minDist - dist;
 
-        // 1. فحص الدهس المباشر (مثلاً دبابة تدهس جندي: فرق 2 مستوى أو أكثر بين مركبة وجندي)
         if (unitA.stage >= 2 && unitB.stage <= 1) {
-          unitB.hp = 0; // دهس فوري للجندي!
+          unitB.hp = 0;
           spawnExplosion(unitB.x, unitB.y, "#ef4444", 18);
           return;
         }
         if (unitB.stage >= 2 && unitA.stage <= 1) {
-          unitA.hp = 0; // دهس فوري للجندي!
+          unitA.hp = 0;
           spawnExplosion(unitA.x, unitA.y, "#ef4444", 18);
           return;
         }
 
-        // 2. إبعاد الوحدتين عن بعضهما لمنع الالتصاق نهائياً
         unitA.x -= nx * (overlap * 0.55);
         unitB.x += nx * (overlap * 0.55);
         if (stA.era !== "land") unitA.y -= ny * (overlap * 0.55);
         if (stB.era !== "land") unitB.y += ny * (overlap * 0.55);
 
-        // 3. ارتداد للخلف (Bounce) وضرر تصادم متبادل
         const bounceForce = 7.5;
         unitA.vx = -nx * bounceForce;
         unitB.vx = nx * bounceForce;
@@ -456,7 +497,6 @@
           unitB.hitCooldown = 25;
           spawnExplosion((unitA.x + unitB.x) / 2, (unitA.y + unitB.y) / 2, "#fbbf24", 8);
 
-          // ضرر التصادم حسب قوة كل مركبة
           unitA.hp -= stB.dmg * 0.85;
           unitB.hp -= stA.dmg * 0.85;
         }
@@ -558,68 +598,40 @@
       ctx.fillStyle = "#0f172a";
       ctx.font = "bold 12px system-ui";
       ctx.textAlign = "center";
-      ctx.fillText(`[${st.lvl}] ${ent.name}`, 0, -s - 15);
+      ctx.fillText(`[${st.lvl}] ${ent.name}`, 0, -s - 18);
 
-      const hpW = Math.max(34, s * 1.4);
+      const hpW = Math.max(36, s * 1.4);
       ctx.fillStyle = "rgba(0,0,0,0.6)";
-      ctx.fillRect(-hpW / 2, -s - 10, hpW, 5);
+      ctx.fillRect(-hpW / 2, -s - 13, hpW, 5);
       ctx.fillStyle = isPlayer ? "#22c55e" : "#ef4444";
-      ctx.fillRect(-hpW / 2, -s - 10, hpW * Math.max(0, ent.hp / ent.maxHp), 5);
+      ctx.fillRect(-hpW / 2, -s - 13, hpW * Math.max(0, ent.hp / ent.maxHp), 5);
 
-      // تطبيق ميلان التضاريس واتجاه الحركة
-      ctx.rotate(ent.tilt || 0);
+      // عكس الصورة لليسار مع الحفاظ على زاوية الميلان صحيحة بدون انقلاب!
       ctx.scale(ent.facing, 1);
+      ctx.rotate((ent.tilt || 0) * ent.facing);
 
-      // إذا كانت الصورة الحقيقية محملة في الذاكرة، ارسمها مباشرة!
-      const cachedImg = spriteCache[ent.stage];
-      if (cachedImg && cachedImg.complete && cachedImg.naturalWidth > 0) {
-        ctx.drawImage(cachedImg, -s * 1.3, -s * 1.1, s * 2.6, s * 2.2);
+      const cachedSprite = spriteCache[ent.stage];
+      if (cachedSprite) {
+        // الحفاظ على نسبة أبعاد الصورة الحقيقية بدون مطّ أو تشويه
+        const aspect = cachedSprite.width / cachedSprite.height;
+        const drawH = s * 2.1;
+        const drawW = drawH * aspect;
+        ctx.drawImage(cachedSprite, -drawW / 2, -drawH / 2, drawW, drawH);
       } else {
-        // رسم مؤقت نظيف لحين وضع روابط الصور الحقيقية
-        if (st.era === "land") {
-          if (st.lvl <= 2) {
-            ctx.fillStyle = st.color;
-            ctx.beginPath(); ctx.arc(0, -s * 0.35, s * 0.35, 0, Math.PI * 2); ctx.fill();
-            ctx.fillRect(-s * 0.25, 0, s * 0.5, s * 0.7);
-            ctx.fillStyle = "#1e293b";
-            ctx.fillRect(0, s * 0.1, s * 0.9, 5);
-          } else {
-            ctx.fillStyle = "#1e293b";
-            ctx.beginPath(); ctx.roundRect(-s, s * 0.15, s * 2, s * 0.45, 8); ctx.fill();
-            ctx.fillStyle = st.color;
-            ctx.beginPath(); ctx.roundRect(-s * 0.85, -s * 0.35, s * 1.7, s * 0.55, 6); ctx.fill();
-            ctx.fillStyle = "#f8fafc";
-            ctx.fillRect(s * 0.2, -s * 0.25, s * 1.1, 7);
-          }
-        } else if (st.era === "sea") {
-          ctx.fillStyle = st.color;
-          ctx.beginPath();
-          ctx.ellipse(0, 0, s * 1.25, s * 0.48, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillRect(-s * 0.2, -s * 0.75, s * 0.5, s * 0.35);
-        } else {
-          ctx.fillStyle = st.color;
-          ctx.beginPath();
-          ctx.moveTo(s * 1.35, 0);
-          ctx.lineTo(-s * 0.9, -s * 0.45);
-          ctx.lineTo(-s * 0.6, 0);
-          ctx.lineTo(-s * 0.9, s * 0.45);
-          ctx.closePath();
-          ctx.fill();
-        }
+        // رسم مؤقت أثناء تحميل الصورة
+        ctx.fillStyle = st.color;
+        ctx.beginPath(); ctx.arc(0, 0, s * 0.7, 0, Math.PI * 2); ctx.fill();
       }
 
       ctx.restore();
     }
 
-    // فيزياء الحركة المصلحة (بدون نط عشوائي، والتصاق سلس بالتلال)
     function updatePhysics(ent, isPlayer, inputX, inputY) {
       const st = STAGES[ent.stage];
       const inWater = ent.y > SEA_LEVEL;
 
       if (ent.hitCooldown > 0) ent.hitCooldown--;
 
-      // الحركة الأفقية مع الحفاظ على قوة الارتداد (Knockback)
       if (Math.abs(inputX) > 0.1) {
         const targetVx = inputX * st.spd * (inWater && st.era === "land" ? 0.65 : 1.0);
         ent.vx += (targetVx - ent.vx) * 0.25;
@@ -635,27 +647,29 @@
           ent.vy *= 0.9;
           ent.tilt = 0;
         } else {
-          // القفز مسموح فقط للجندي (المستوى 1 و 2) وعند سحب الإصبع بقوة للأعلى، أما الدبابة فتمشي بثبات بدون نط!
           if (st.lvl <= 2 && inputY < -0.55 && ent.grounded) {
             ent.vy = -9.5;
             ent.grounded = false;
           } else {
-            ent.vy += 0.55; // جاذبية قوية تثبت الدبابة على التل
+            ent.vy += 0.55;
           }
         }
       } else if (st.era === "sea") {
-        ent.tilt = 0;
         if (inWater) {
           ent.vy = inputY * st.spd;
           ent.hidden = st.stealth && ent.y > SEA_LEVEL + 70 && ent.cooldown === 0;
+          // ميلان خفيف للغواصة والزورق أثناء الصعود والهبوط في الماء
+          ent.tilt = Math.max(-0.35, Math.min(0.35, ent.vy * 0.06)) * ent.facing;
         } else {
           ent.vy += 0.45;
           ent.hidden = false;
+          ent.tilt = 0;
         }
       } else {
-        ent.tilt = 0;
         ent.vy = inputY * st.spd;
         ent.hidden = inWater && st.stealth && ent.cooldown === 0;
+        // ميلان واقعي للطائرة أثناء الصعود والهبوط في السماء
+        ent.tilt = Math.max(-0.4, Math.min(0.4, ent.vy * 0.055)) * ent.facing;
       }
 
       ent.x += ent.vx;
@@ -665,25 +679,24 @@
       ent.y = Math.max(SKY_TOP + 50, ent.y);
 
       const newGroundY = getTerrainY(ent.x);
-      const footY = ent.y + st.size * 0.6;
+      const footY = ent.y + st.size * 0.65;
 
-      // تثبيت الوحدات البرية على التلال بدون ارتداد أو نط
       if (footY >= newGroundY || (st.era === "land" && !inWater && ent.grounded && newGroundY - footY < 16)) {
-        ent.y = newGroundY - st.size * 0.6;
+        ent.y = newGroundY - st.size * 0.65;
         ent.vy = 0;
         ent.grounded = true;
-        // ميلان الدبابة مع زاوية التل بواقعية
-        ent.tilt = st.lvl >= 3 ? getTerrainSlope(ent.x) * 0.6 : 0;
+        ent.tilt = st.lvl >= 3 ? getTerrainSlope(ent.x) * 0.65 : 0;
       } else {
         ent.grounded = false;
-        ent.tilt = 0;
+        if (st.era === "land") ent.tilt = 0;
       }
 
       skyIslands.forEach(isl => {
-        if (ent.x > isl.x && ent.x < isl.x + isl.w && ent.y + st.size * 0.6 >= isl.y && ent.y < isl.y + 15 && ent.vy >= 0) {
-          ent.y = isl.y - st.size * 0.6;
+        if (ent.x > isl.x && ent.x < isl.x + isl.w && ent.y + st.size * 0.65 >= isl.y && ent.y < isl.y + 15 && ent.vy >= 0) {
+          ent.y = isl.y - st.size * 0.65;
           ent.vy = 0;
           ent.grounded = true;
+          ent.tilt = 0;
         }
       });
 
@@ -770,7 +783,6 @@
           }
         }
 
-        // تحديث البوتات وفحص التصادم والدهس بين الجميع
         for (let i = 0; i < bots.length; i++) {
           const b = bots[i];
           if (b.cooldown > 0) b.cooldown--;
@@ -800,17 +812,13 @@
           }
 
           updatePhysics(b, false, bxIn, byIn);
-
-          // فحص التصادم والدهس بين اللاعب والبوت
           handleUnitCollision(player, b);
 
-          // فحص التصادم والدهس بين البوتات وبعضها
           for (let j = i + 1; j < bots.length; j++) {
             handleUnitCollision(b, bots[j]);
           }
         }
 
-        // إعادة توليد أي بوت مات بسبب الدهس أو التصادم
         for (let j = bots.length - 1; j >= 0; j--) {
           if (bots[j].hp <= 0) {
             const deadBot = bots[j];
