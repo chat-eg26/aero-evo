@@ -181,12 +181,6 @@ function getTerrainSlope(x) {
   return Math.atan2(getTerrainY(x + 12) - getTerrainY(x - 12), 24);
 }
 
-const mountainWalls = [
-  { x: 7200, w: 320, topY: -620 },
-  { x: 7850, w: 380, topY: -780 },
-  { x: 8450, w: 300, topY: -580 }
-];
-
 const hideouts = [
   { x: 650,  y: 110, r: 75, type: "bush", label: "🌿 شجيرة تمويه" },
   { x: 1450, y: 150, r: 85, type: "bunker", label: "🕳️ نفق أرضي آمن" },
@@ -197,7 +191,7 @@ const hideouts = [
   { x: 8040, y: -320, r: 90, type: "bunker", label: "⛰️ مخبأ جبلي" }
 ];
 
-// صناديق القدرات الـ 6 (بما فيهم صندوق الخبرة الذكي الجديد)
+// صناديق القدرات الـ 6 (بما فيهم صندوق الخبرة الذكي)
 const POWERUP_TYPES = [
   { id: "xp_boost", icon: "🎁", name: "صندوق خبرة XP",     color: "#f59e0b", duration: 0 },
   { id: "freeze",   icon: "❄️", name: "تجميد الأعداء",     color: "#38bdf8", duration: 8000 },
@@ -415,7 +409,7 @@ document.getElementById('test-arena-btn').addEventListener('click', () => {
     triggerRoyalSummon("مبارز_أونلاين", true);
   } else if (!inChampionsArena) {
     player.stage = 19;
-    player.stars = Math.max(3, player.stars);
+    player.stars = 3;
     updateTargetsBar();
     enterChampionsArena(false, 0);
   }
@@ -566,7 +560,7 @@ let moveTouch = { id: null, sx: 0, sy: 0, dx: 0, dy: 0 };
 let aimTouch = { id: null, sx: 0, sy: 0, angle: 0, active: false };
 const keys = {};
 
-// التحرك باللمس من أي نقطة في الشاشة زي الأول
+// التحرك باللمس من أي نقطة في الشاشة
 canvas.addEventListener('touchstart', (e) => {
   if (!gameStarted) return;
   for (const t of e.changedTouches) {
@@ -799,16 +793,6 @@ function updatePhysics(ent, isPlayer, ix, iy) {
 
   ent.x += ent.vx;
   ent.y += ent.vy;
-
-  if (st.era === "air" || st.era === "future") {
-    for (const mw of mountainWalls) {
-      if (ent.x + st.size * 0.6 > mw.x && ent.x - st.size * 0.6 < mw.x + mw.w && ent.y + st.size * 0.5 > mw.topY) {
-        if (ent.x < mw.x + mw.w / 2) ent.x = mw.x - st.size * 0.6;
-        else ent.x = mw.x + mw.w + st.size * 0.6;
-        ent.vx = 0;
-      }
-    }
-  }
 
   const minX = inChampionsArena ? 3600 : 40;
   const maxX = inChampionsArena ? 6000 : (WORLD_WIDTH - 40);
@@ -1060,9 +1044,6 @@ function loop() {
         orbs[i] = spawnOrb();
         player.xp += o.val;
         player.score += o.val;
-        if (player.stage === 19) {
-          player.hp = Math.min(player.maxHp, player.hp + o.val * 1.8);
-        }
         playSfx('orb');
         checkEvolution();
       }
@@ -1082,9 +1063,6 @@ function loop() {
           const gainedXp = Math.floor(st.xp * pct);
           player.xp += gainedXp;
           player.score += gainedXp;
-          if (player.stage === 19) {
-            player.hp = Math.min(player.maxHp, player.hp + player.maxHp * 0.25);
-          }
           playSfx('evo');
           spawnExplosion(c.x, c.y, "#f59e0b", 22);
           showBanner(`🎁 صندوق خبرة! +${gainedXp} XP (${Math.round(pct * 100)}% من المستوى)`, "linear-gradient(135deg, #d97706, #f59e0b)");
@@ -1294,7 +1272,7 @@ function loop() {
                 const healPct = lvlGap <= 1 ? 0.50 : (lvlGap <= 7 ? 0.15 : 0.02);
                 player.hp = Math.min(player.maxHp, player.hp + player.maxHp * healPct);
                 if (player.stage === 19) {
-                  player.stars++;
+                  player.stars = Math.min(3, player.stars + 1);
                   if (player.stars >= 3 && !inChampionsArena && !globalKing.isPlayer) {
                     enterChampionsArena(false, 0);
                   }
