@@ -7,7 +7,6 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <title>AeroEvo World - ساحة الأبطال أونلاين</title>
 
-  <!-- مكتبات Firebase Realtime Database & Analytics -->
   <script src="https://gstatic.com"></script>
   <script src="https://gstatic.com"></script>
   <script src="https://gstatic.com"></script>
@@ -92,15 +91,14 @@
     .btn-defend { background: #16a34a; color: #fff; border: none; padding: 8px 14px; border-radius: 8px; font-weight: bold; font-size: 12px; cursor: pointer; }
     .btn-forfeit { background: #dc2626; color: #fff; border: none; padding: 8px 14px; border-radius: 8px; font-weight: bold; font-size: 12px; cursor: pointer; }
 
-    /* نافذة الإعلان المدمجة للمنصات والويب */
     #ad-overlay {
       display: none; position: fixed; inset: 0; background: rgba(9, 13, 22, 0.95);
       z-index: 99998; flex-direction: column; align-items: center; justify-content: center; color: #fff; text-align: center; gap: 12px;
     }
 
-    .leaderboard { min-width: 135px; font-size: 10px; }
+    .leaderboard { min-width: 145px; font-size: 10px; }
     .leaderboard h4 { color: #fbbf24; margin-bottom: 3px; font-size: 11px; border-bottom: 1px solid rgba(255,255,255,0.15); padding-bottom: 2px; }
-    .lb-row { display: flex; justify-content: space-between; margin: 2px 0; color: #e2e8f0; }
+    .lb-row { display: flex; justify-content: space-between; margin: 2px 0; color: #e2e8f0; gap: 6px; }
     .lb-me { color: #38bdf8; font-weight: bold; }
     .lb-gold { color: #fbbf24; font-weight: bold; text-shadow: 0 0 6px rgba(251,191,36,0.6); }
 
@@ -172,10 +170,14 @@
     .start-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: center; }
     #player-name {
       padding: 10px 14px; font-size: 15px; border-radius: 12px; border: 2px solid #38bdf8;
-      background: rgba(15, 23, 42, 0.95); color: #fff; text-align: center; outline: none; width: 190px;
+      background: rgba(15, 23, 42, 0.95); color: #fff; text-align: center; outline: none; width: 175px;
+    }
+    #lang-select {
+      padding: 10px 12px; font-size: 14px; border-radius: 12px; border: 2px solid #38bdf8;
+      background: rgba(15, 23, 42, 0.95); color: #fff; font-weight: bold; outline: none; cursor: pointer;
     }
     .main-btn {
-      padding: 10px 26px; font-size: 15px; font-weight: bold; color: #fff; border: none; border-radius: 12px;
+      padding: 10px 24px; font-size: 15px; font-weight: bold; color: #fff; border: none; border-radius: 12px;
       background: linear-gradient(90deg, #16a34a, #22c55e); cursor: pointer;
       box-shadow: 0 4px 15px rgba(34, 197, 94, 0.5);
     }
@@ -199,14 +201,12 @@
     <p style="color:#94a3b8; margin-top:8px;">اللعبة مصممة للعب بالوضع الأفقي (Landscape).</p>
   </div>
 
-  <!-- شاشة عرض الإعلانات بمكافأة -->
   <div id="ad-overlay">
     <div style="font-size:42px;">🎬</div>
     <h2 style="color:#fbbf24;">جاري تشغيل إعلان المكافأة...</h2>
     <p id="ad-timer-text" style="color:#cbd5e1; font-size:14px;">ستحصل على مكافأتك خلال 3 ثوانٍ</p>
   </div>
 
-  <!-- شاشة البداية -->
   <div id="start-screen">
     <canvas id="story-canvas"></canvas>
 
@@ -221,13 +221,19 @@
 
     <div class="start-footer">
       <div class="start-row">
+        <select id="lang-select" title="Choose Language / اختر اللغة">
+          <option value="ar">🇪🇬 العربية</option>
+          <option value="en">🇺🇸 English</option>
+          <option value="ru">🇷🇺 Русский</option>
+          <option value="es">🇪🇸 Español</option>
+          <option value="fr">🇫🇷 Français</option>
+        </select>
         <input type="text" id="player-name" placeholder="اكتب اسمك هنا..." maxlength="14" value="البطل" />
         <button id="play-btn" class="main-btn" type="button">🚀 ابدأ المعركة أونلاين</button>
       </div>
     </div>
   </div>
 
-  <!-- شاشة الخسارة مع خيار الإعلان للعودة -->
   <div id="gameover-screen" style="display:none;">
     <h1 style="color:#fca5a5;">انتهت المعركة!</h1>
     <p class="sub-p" id="final-stats">وصلت إلى المستوى 1</p>
@@ -386,6 +392,7 @@
     })();
   </script>
 
+  <script src="lang.js"></script>
   <script src="game.js"></script>
 </body>
 </html>
