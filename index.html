@@ -74,7 +74,6 @@
     #boss-hp-bg { width: 100%; height: 6px; background: rgba(0,0,0,0.6); border-radius: 99px; margin-top: 3px; overflow: hidden; }
     #boss-hp-bar { width: 100%; height: 100%; background: #ef4444; }
 
-    /* نافذة استدعاء الملك للدفاع عن اللقب */
     #summon-modal {
       display: none; pointer-events: auto; position: fixed; top: 18%; left: 50%; transform: translateX(-50%);
       background: linear-gradient(135deg, #1e293b, #0f172a); border: 2.5px solid #fbbf24;
@@ -101,7 +100,8 @@
     }
     #evo-banner.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 
-    .bottom-bar { display: flex; justify-content: space-between; align-items: flex-end; width: 100%; }
+    /* نقل أزرار التصويب والاندفاع إلى اليسار */
+    .bottom-bar { display: flex; flex-direction: row-reverse; justify-content: space-between; align-items: flex-end; width: 100%; }
     .left-bottom { display: flex; align-items: flex-end; gap: 10px; }
     #minimap {
       width: 120px; height: 46px; border-radius: 8px;
@@ -126,20 +126,54 @@
       display: flex; align-items: center; justify-content: center; color: #fecaca; font-size: 11px; font-weight: bold;
     }
 
-    #start-screen, #gameover-screen {
-      position: fixed; inset: 0; background: linear-gradient(180deg, #0284c7 0%, #0f172a 100%);
-      display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 9999; padding: 15px;
+    /* شاشة البداية التفاعلية وقصة اللعبة */
+    #start-screen {
+      position: fixed; inset: 0;
+      background: radial-gradient(circle at 50% 35%, #0369a1 0%, #0f172a 85%);
+      display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+      z-index: 9999; padding: 14px 18px; overflow: hidden;
     }
-    h1 { font-size: 32px; color: #fff; text-shadow: 0 4px 15px rgba(0,0,0,0.5); margin-bottom: 6px; }
-    .sub-p { color: #e0f2fe; margin-bottom: 14px; font-size: 13px; text-align: center; }
+    #story-canvas {
+      position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none;
+    }
+    .start-header {
+      position: relative; z-index: 2; text-align: center;
+      background: rgba(15, 23, 42, 0.72); backdrop-filter: blur(6px);
+      padding: 10px 24px; border-radius: 20px; border: 1.5px solid rgba(56, 189, 248, 0.45);
+      box-shadow: 0 8px 25px rgba(0,0,0,0.45);
+    }
+    .start-header h1 {
+      font-size: 28px; color: #fff; letter-spacing: 1px;
+      text-shadow: 0 0 18px rgba(56, 189, 248, 0.85); margin-bottom: 4px;
+    }
+    .story-badge {
+      display: inline-block; background: rgba(251, 191, 36, 0.18); border: 1px solid #fbbf24;
+      color: #fde047; font-size: 11px; font-weight: bold; padding: 3px 12px; border-radius: 99px;
+      margin-bottom: 5px;
+    }
+    .sub-p { color: #e0f2fe; font-size: 12px; line-height: 1.5; max-width: 540px; }
+
+    .start-footer {
+      position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 8px;
+      background: rgba(15, 23, 42, 0.82); backdrop-filter: blur(8px);
+      padding: 12px 20px; border-radius: 18px; border: 1.5px solid rgba(255,255,255,0.2);
+      box-shadow: 0 8px 30px rgba(0,0,0,0.6);
+    }
     .start-row { display: flex; gap: 10px; align-items: center; }
     #player-name {
-      padding: 11px 16px; font-size: 15px; border-radius: 12px; border: 2px solid #38bdf8;
-      background: rgba(15, 23, 42, 0.9); color: #fff; text-align: center; outline: none; width: 200px;
+      padding: 10px 14px; font-size: 15px; border-radius: 12px; border: 2px solid #38bdf8;
+      background: rgba(15, 23, 42, 0.95); color: #fff; text-align: center; outline: none; width: 190px;
     }
     .main-btn {
-      padding: 11px 28px; font-size: 16px; font-weight: bold; color: #fff; border: none; border-radius: 12px;
+      padding: 10px 26px; font-size: 15px; font-weight: bold; color: #fff; border: none; border-radius: 12px;
       background: linear-gradient(90deg, #16a34a, #22c55e); cursor: pointer;
+      box-shadow: 0 4px 15px rgba(34, 197, 94, 0.5);
+    }
+    .main-btn:active { transform: scale(0.95); }
+
+    #gameover-screen {
+      position: fixed; inset: 0; background: linear-gradient(180deg, #0284c7 0%, #0f172a 100%);
+      display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 9999; padding: 15px; gap: 12px;
     }
   </style>
 </head>
@@ -151,12 +185,24 @@
     <p style="color:#94a3b8; margin-top:8px;">اللعبة مصممة للعب بالوضع الأفقي (Landscape).</p>
   </div>
 
+  <!-- شاشة البداية وقصة التطور والمطاردة -->
   <div id="start-screen">
-    <h1>AERO EVO WORLD</h1>
-    <p class="sub-p">20 مرحلة • صناديق قدرات • ساحة الأبطال وعرش ملك اللعبة</p>
-    <div class="start-row">
-      <input type="text" id="player-name" placeholder="اكتب اسمك هنا..." maxlength="14" value="البطل" />
-      <button id="play-btn" class="main-btn" type="button">ابدأ اللعب الآن</button>
+    <canvas id="story-canvas"></canvas>
+
+    <div class="start-header">
+      <div class="story-badge">⚔️ رحلة التطور الكبرى • 20 مرحلة ملحمية</div>
+      <h1>AERO EVO WORLD</h1>
+      <p class="sub-p">
+        ابدأ كـ <b>جندي مشاة</b>، التهم النجوم وصناديق الطاقة لتتطور إلى <b>دبابة، غواصة، مقاتلة نفاثة، وإمبراطور المجرة</b>!
+        تحدَّ <b>التنين الحارس العملاق</b> وادخل <b>ساحة الأبطال</b> لتنتزع عرش 👑 <b>ملك اللعبة</b>.
+      </p>
+    </div>
+
+    <div class="start-footer">
+      <div class="start-row">
+        <input type="text" id="player-name" placeholder="اكتب اسمك هنا..." maxlength="14" value="البطل" />
+        <button id="play-btn" class="main-btn" type="button">🚀 ابدأ المعركة الآن</button>
+      </div>
     </div>
   </div>
 
@@ -166,7 +212,6 @@
     <button id="respawn-btn" class="main-btn" type="button">العب مرة أخرى</button>
   </div>
 
-  <!-- نافذة استدعاء الملك للدفاع عن عرشه -->
   <div id="summon-modal">
     <h3>⚔️ استدعاء ملكي للدفاع عن العرش!</h3>
     <p id="summon-text">البطل (حارس_السماء) وصل 3 نجوم ودخل ساحة الأبطال! أمامك <span id="summon-timer">15</span> ثانية:</p>
@@ -198,7 +243,7 @@
         </div>
         <div id="powerup-hud">⚡ قدرة مفعلة!</div>
         <div id="boss-hud">
-          <div id="boss-title">💀 الوحش الحارس العملاق</div>
+          <div id="boss-title">🐉 التنين الحارس العملاق</div>
           <div id="boss-hp-bg"><div id="boss-hp-bar"></div></div>
         </div>
       </div>
@@ -224,6 +269,124 @@
   </div>
 
   <canvas id="gameCanvas"></canvas>
+
+  <!-- سكريبت تحريك قصة اللعبة في شاشة البداية -->
+  <script>
+    (function initStoryShowcase() {
+      const sCanvas = document.getElementById('story-canvas');
+      const sCtx = sCanvas.getContext('2d');
+      function resizeStory() {
+        sCanvas.width = window.innerWidth;
+        sCanvas.height = window.innerHeight;
+      }
+      window.addEventListener('resize', resizeStory);
+      resizeStory();
+
+      function cleanBg(img) {
+        const off = document.createElement('canvas');
+        const w = img.naturalWidth, h = img.naturalHeight;
+        off.width = w; off.height = h;
+        const octx = off.getContext('2d');
+        octx.drawImage(img, 0, 0);
+        const imgData = octx.getImageData(0, 0, w, h);
+        const d = imgData.data;
+        const vis = new Uint8Array(w * h);
+        const stack = [];
+        for (let x = 0; x < w; x++) stack.push(x, (h - 1) * w + x);
+        for (let y = 0; y < h; y++) stack.push(y * w, y * w + (w - 1));
+        while (stack.length > 0) {
+          const p = stack.pop();
+          if (vis[p]) continue;
+          vis[p] = 1;
+          const i = p * 4;
+          if (d[i] > 230 && d[i + 1] > 230 && d[i + 2] > 230) {
+            d[i + 3] = 0;
+            const x = p % w, y = (p / w) | 0;
+            if (x > 0) stack.push(p - 1);
+            if (x < w - 1) stack.push(p + 1);
+            if (y > 0) stack.push(p - w);
+            if (y < h - 1) stack.push(p + w);
+          }
+        }
+        octx.putImageData(imgData, 0, 0);
+        return off;
+      }
+
+      // شخصيات موكب المطاردة والتطور من اليسار لليمين
+      const paradeFiles = [
+        { src: "تنزيل.jpeg", size: 52, yOff: 0, label: "1. جندي" },
+        { src: "تنزيل (3).jpeg", size: 68, yOff: -4, label: "4. دبابة" },
+        { src: "تنزيل (7).jpeg", size: 74, yOff: -6, label: "8. غواصة" },
+        { src: "تنزيل (13).jpeg", size: 84, yOff: -45, label: "14. مقاتلة" },
+        { src: "تنزيل (18).jpeg", size: 105, yOff: -65, label: "20. الإمبراطور 👑" }
+      ];
+
+      const paradeSprites = [];
+      paradeFiles.forEach((item, idx) => {
+        const im = new Image();
+        im.src = encodeURI(item.src);
+        im.onload = () => { paradeSprites[idx] = cleanBg(im); };
+      });
+
+      let dragonSprite = null;
+      const dImg = new Image();
+      dImg.src = "image_95ab3e3f.jpg";
+      dImg.onload = () => { dragonSprite = cleanBg(dImg); };
+
+      let tick = 0;
+      function animateStory() {
+        if (document.getElementById('start-screen').style.display === 'none') return;
+        requestAnimationFrame(animateStory);
+        tick += 0.03;
+
+        const w = sCanvas.width, h = sCanvas.height;
+        const groundY = h * 0.76;
+        sCtx.clearRect(0, 0, w, h);
+
+        // أرضية خضراء بسيطة في الأسفل للمشهد
+        sCtx.fillStyle = "#14532d";
+        sCtx.fillRect(0, groundY, w, h - groundY);
+        sCtx.fillStyle = "#22c55e";
+        sCtx.fillRect(0, groundY - 5, w, 7);
+
+        // رسم الوحش العملاق واقف الناحية التانية (على اليمين) ينتظر المواجهة
+        const bossX = w * 0.84;
+        const bossY = groundY - 75 + Math.sin(tick * 1.5) * 5;
+        if (dragonSprite) {
+          const aspect = dragonSprite.width / dragonSprite.height;
+          const bh = Math.min(185, h * 0.42);
+          const bw = bh * aspect;
+          sCtx.drawImage(dragonSprite, bossX - bw / 2, bossY - bh / 2, bw, bh);
+          sCtx.fillStyle = "#fca5a5";
+          sCtx.font = "bold 12px system-ui";
+          sCtx.textAlign = "center";
+          sCtx.fillText("🐉 التنين الحارس", bossX, bossY - bh / 2 - 6);
+        }
+
+        // رسم موكب المركبات بيجري ورا بعضه من اليسار لليمين نحو الوحش
+        const marchSpan = w * 0.68;
+        paradeFiles.forEach((item, i) => {
+          const sp = paradeSprites[i];
+          const progress = ((tick * 35 + i * (marchSpan / paradeFiles.length)) % marchSpan);
+          const px = w * 0.06 + progress;
+          const py = groundY - item.size * 0.48 + item.yOff + Math.sin(tick * 3 + i) * 4;
+
+          if (sp) {
+            const aspect = sp.width / sp.height;
+            const dh = item.size;
+            const dw = dh * aspect;
+            sCtx.drawImage(sp, px - dw / 2, py - dh / 2, dw, dh);
+            sCtx.fillStyle = "#fde047";
+            sCtx.font = "bold 10px system-ui";
+            sCtx.textAlign = "center";
+            sCtx.fillText(item.label, px, py - dh / 2 - 4);
+          }
+        });
+      }
+      animateStory();
+    })();
+  </script>
+
   <script src="game.js"></script>
 </body>
 </html>
