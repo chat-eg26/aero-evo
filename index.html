@@ -60,7 +60,7 @@
       -webkit-tap-highlight-color: transparent;
     }
     #play-btn:active { transform: scale(0.96); }
-    #status-msg { color: #4ade80; font-size: 13px; margin-top: 14px; }
+    #status-msg { color: #fbbf24; font-size: 13px; margin-top: 14px; text-align: center; }
   </style>
 </head>
 <body>
@@ -69,8 +69,8 @@
     <h1>AERO EVO 3D</h1>
     <p>اجمع مكعبات الطاقة وتطور لأقوى مقاتلة في السماء!</p>
     <input type="text" id="player-name" placeholder="اكتب اسمك هنا..." maxlength="14" value="البطل" />
-    <button id="play-btn" type="button">ابدأ اللعب الآن</button>
-    <div id="status-msg">✅ جاهز للعب!</div>
+    <button id="play-btn" type="button" onclick="window.handlePlayClick()">ابدأ اللعب الآن</button>
+    <div id="status-msg">جاري تحميل المحرك...</div>
   </div>
 
   <div id="hud" style="display:none;">
@@ -94,252 +94,286 @@
     </div>
   </div>
 
-  <script type="module">
-    import * as THREE from './three.module.js';
+  <script>
+    let engineReady = false;
+    let startCallback = null;
 
-    const playBtn = document.getElementById('play-btn');
-
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0b132b);
-    scene.fog = new THREE.FogExp2(0x0b132b, 0.008);
-
-    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
-    camera.position.set(0, 28, 26);
-    camera.lookAt(0, 0, 0);
-
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    document.body.appendChild(renderer.domElement);
-
-    const ambientLight = new THREE.AmbientLight(0xffffff, 0.7);
-    scene.add(ambientLight);
-
-    const dirLight = new THREE.DirectionalLight(0x38bdf8, 1.2);
-    dirLight.position.set(30, 60, 30);
-    scene.add(dirLight);
-
-    const gridHelper = new THREE.GridHelper(300, 60, 0x0ea5e9, 0x1e293b);
-    gridHelper.position.y = -2;
-    scene.add(gridHelper);
-
-    const EVOLUTION_STAGES = [
-      { level: 1, name: "درون استطلاع خفيف", xpNeeded: 100, scale: 1.0, speed: 0.35, color: 0x38bdf8 },
-      { level: 2, name: "مروحية هجومية", xpNeeded: 250, scale: 1.35, speed: 0.40, color: 0x10b981 },
-      { level: 3, name: "مقاتلة نفاثة", xpNeeded: 500, scale: 1.75, speed: 0.46, color: 0xf59e0b },
-      { level: 4, name: "مدمرة فضائية", xpNeeded: 1000, scale: 2.2, speed: 0.52, color: 0xef4444 }
-    ];
-
-    function createShipMesh(stageIndex) {
-      const group = new THREE.Group();
-      const stage = EVOLUTION_STAGES[stageIndex];
-
-      const bodyGeo = new THREE.ConeGeometry(1.1, 3.6, 6);
-      bodyGeo.rotateX(Math.PI / 2);
-      const bodyMat = new THREE.MeshStandardMaterial({ color: stage.color, metalness: 0.6, roughness: 0.2 });
-      const body = new THREE.Mesh(bodyGeo, bodyMat);
-      group.add(body);
-
-      const wingSpan = 3.2 + stageIndex * 1.1;
-      const wingGeo = new THREE.BoxGeometry(wingSpan, 0.15, 1.1);
-      const wingMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, metalness: 0.4, roughness: 0.3 });
-      const wings = new THREE.Mesh(wingGeo, wingMat);
-      wings.position.z = 0.3;
-      group.add(wings);
-
-      if (stageIndex >= 2) {
-        const subWingGeo = new THREE.BoxGeometry(wingSpan * 0.6, 0.15, 0.7);
-        const subWings = new THREE.Mesh(subWingGeo, bodyMat);
-        subWings.position.z = 1.3;
-        group.add(subWings);
+    window.handlePlayClick = function() {
+      const msg = document.getElementById('status-msg');
+      if (!engineReady) {
+        msg.innerText = "⏳ انتظر ثانية واحدة جاري تهيئة الرسومات...";
+        return;
       }
+      if (startCallback) startCallback();
+    };
 
-      const engineGeo = new THREE.SphereGeometry(0.45, 8, 8);
-      const engineMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
-      const engine = new THREE.Mesh(engineGeo, engineMat);
-      engine.position.z = 1.9;
-      group.add(engine);
-
-      group.scale.setScalar(stage.scale);
-      return group;
+    // تحميل المكتبة المستقلة من مصدرين احتياطيين لضمان العمل 100%
+    function loadScript(src, onSuccess, onError) {
+      const s = document.createElement('script');
+      s.src = src;
+      s.onload = onSuccess;
+      s.onerror = onError;
+      document.head.appendChild(s);
     }
 
-    let gameStarted = false;
-    let playerName = "البطل";
-    let currentStage = 0;
-    let xp = 0;
-    let score = 0;
-    let playerShip = createShipMesh(0);
-    scene.add(playerShip);
-
-    const orbs = [];
-    const orbGeo = new THREE.OctahedronGeometry(0.7, 0);
-    const orbColors = [0x38bdf8, 0xfacc15, 0xa855f7, 0x4ade80];
-
-    for (let i = 0; i < 160; i++) {
-      const mat = new THREE.MeshStandardMaterial({
-        color: orbColors[Math.floor(Math.random() * orbColors.length)],
-        emissive: 0x111111, roughness: 0.2
-      });
-      const orb = new THREE.Mesh(orbGeo, mat);
-      orb.position.set((Math.random() - 0.5) * 260, 0, (Math.random() - 0.5) * 260);
-      scene.add(orb);
-      orbs.push(orb);
-    }
-
-    const bots = [];
-    const botNames = ["صقر_مصر", "النسر", "كابتن_عمر", "تنين_النار", "البرق", "الذئب", "شبح_السماء", "ألفا"];
-    for (let i = 0; i < 8; i++) {
-      const stageIdx = Math.floor(Math.random() * 2);
-      const mesh = createShipMesh(stageIdx);
-      mesh.position.set((Math.random() - 0.5) * 220, 0, (Math.random() - 0.5) * 220);
-      scene.add(mesh);
-      bots.push({
-        name: botNames[i % botNames.length],
-        mesh,
-        angle: Math.random() * Math.PI * 2,
-        score: (stageIdx + 1) * 120,
-        speed: 0.28 + Math.random() * 0.1
-      });
-    }
-
-    let targetAngle = 0;
-    let isBoosting = false;
-    let touchStart = null;
-
-    window.addEventListener('mousemove', (e) => {
-      if (!gameStarted) return;
-      const dx = e.clientX - window.innerWidth / 2;
-      const dy = e.clientY - window.innerHeight / 2;
-      targetAngle = Math.atan2(dx, dy);
-    });
-    window.addEventListener('mousedown', () => { if (gameStarted) isBoosting = true; });
-    window.addEventListener('mouseup', () => { isBoosting = false; });
-
-    renderer.domElement.addEventListener('touchstart', (e) => {
-      if (e.touches.length > 0) {
-        touchStart = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-        if (e.touches.length > 1) isBoosting = true;
-      }
-    }, { passive: true });
-
-    renderer.domElement.addEventListener('touchmove', (e) => {
-      if (!touchStart || e.touches.length === 0) return;
-      const dx = e.touches[0].clientX - touchStart.x;
-      const dy = e.touches[0].clientY - touchStart.y;
-      if (Math.hypot(dx, dy) > 10) {
-        targetAngle = Math.atan2(dx, dy);
-      }
-    }, { passive: true });
-
-    renderer.domElement.addEventListener('touchend', () => { isBoosting = false; });
-
-    function updateHUD() {
-      const stage = EVOLUTION_STAGES[currentStage];
-      document.getElementById('lvl-text').innerText = `المستوى ${stage.level}`;
-      document.getElementById('ship-title').innerText = stage.name;
-      const pct = Math.min(100, (xp / stage.xpNeeded) * 100);
-      document.getElementById('xp-bar').style.width = pct + '%';
-
-      const allPlayers = [{ name: playerName, score, isMe: true }, ...bots.map(b => ({ name: b.name, score: b.score, isMe: false }))];
-      allPlayers.sort((a, b) => b.score - a.score);
-      document.getElementById('lb-list').innerHTML = allPlayers.slice(0, 5).map((p, i) =>
-        `<div class="lb-row ${p.isMe ? 'lb-me' : ''}"><span>${i + 1}. ${p.name}</span><span>${Math.floor(p.score)}</span></div>`
-      ).join('');
-    }
-
-    function checkEvolution() {
-      const stage = EVOLUTION_STAGES[currentStage];
-      if (xp >= stage.xpNeeded && currentStage < EVOLUTION_STAGES.length - 1) {
-        xp -= stage.xpNeeded;
-        currentStage++;
-        const pos = playerShip.position.clone();
-        const rot = playerShip.rotation.clone();
-        scene.remove(playerShip);
-        playerShip = createShipMesh(currentStage);
-        playerShip.position.copy(pos);
-        playerShip.rotation.copy(rot);
-        scene.add(playerShip);
-
-        const banner = document.getElementById('evo-banner');
-        banner.innerText = `⚡ تطورت إلى: ${EVOLUTION_STAGES[currentStage].name}!`;
-        banner.classList.add('show');
-        setTimeout(() => banner.classList.remove('show'), 2500);
-      }
-    }
-
-    function startGame(e) {
-      if (e) e.preventDefault();
-      const inputName = document.getElementById('player-name').value.trim();
-      if (inputName) playerName = inputName;
-      document.getElementById('start-screen').style.display = 'none';
-      document.getElementById('hud').style.display = 'flex';
-      gameStarted = true;
-      updateHUD();
-    }
-
-    playBtn.addEventListener('click', startGame);
-    playBtn.addEventListener('touchend', startGame);
-
-    function animate() {
-      requestAnimationFrame(animate);
-      orbs.forEach(orb => { orb.rotation.y += 0.03; orb.rotation.x += 0.02; });
-
-      if (gameStarted) {
-        const stage = EVOLUTION_STAGES[currentStage];
-        const moveSpeed = stage.speed * (isBoosting ? 1.65 : 1.0);
-
-        const currentY = playerShip.rotation.y;
-        let diff = (targetAngle + Math.PI) - currentY;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        playerShip.rotation.y += diff * 0.1;
-        playerShip.rotation.z = THREE.MathUtils.clamp(-diff * 0.8, -0.6, 0.6);
-
-        playerShip.position.x -= Math.sin(playerShip.rotation.y) * moveSpeed;
-        playerShip.position.z -= Math.cos(playerShip.rotation.y) * moveSpeed;
-
-        playerShip.position.x = THREE.MathUtils.clamp(playerShip.position.x, -145, 145);
-        playerShip.position.z = THREE.MathUtils.clamp(playerShip.position.z, -145, 145);
-
-        camera.position.x = THREE.MathUtils.lerp(camera.position.x, playerShip.position.x, 0.08);
-        camera.position.z = THREE.MathUtils.lerp(camera.position.z, playerShip.position.z + 24 + currentStage * 3, 0.08);
-        camera.position.y = THREE.MathUtils.lerp(camera.position.y, 26 + currentStage * 4, 0.08);
-        camera.lookAt(playerShip.position);
-
-        const collectRadius = 2.2 + currentStage * 0.7;
-        for (let i = orbs.length - 1; i >= 0; i--) {
-          if (playerShip.position.distanceTo(orbs[i].position) < collectRadius) {
-            orbs[i].position.set((Math.random() - 0.5) * 260, 0, (Math.random() - 0.5) * 260);
-            xp += 20;
-            score += 20;
-            checkEvolution();
-            updateHUD();
+    loadScript(
+      'https://unpkg.com',
+      () => initGame(),
+      () => {
+        loadScript(
+          'https://jsdelivr.net',
+          () => initGame(),
+          () => {
+            document.getElementById('status-msg').innerText = "⚠️ تعذر الاتصال بالسيرفر، أعد تحديث الصفحة.";
           }
+        );
+      }
+    );
+
+    function initGame() {
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x0b132b);
+      scene.fog = new THREE.FogExp2(0x0b132b, 0.008);
+
+      const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+      camera.position.set(0, 28, 26);
+      camera.lookAt(0, 0, 0);
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      document.body.appendChild(renderer.domElement);
+
+      const ambientLight = new THREE.AmbientLight(0xffffff, 0.7);
+      scene.add(ambientLight);
+
+      const dirLight = new THREE.DirectionalLight(0x38bdf8, 1.2);
+      dirLight.position.set(30, 60, 30);
+      scene.add(dirLight);
+
+      const gridHelper = new THREE.GridHelper(300, 60, 0x0ea5e9, 0x1e293b);
+      gridHelper.position.y = -2;
+      scene.add(gridHelper);
+
+      const EVOLUTION_STAGES = [
+        { level: 1, name: "درون استطلاع خفيف", xpNeeded: 100, scale: 1.0, speed: 0.35, color: 0x38bdf8 },
+        { level: 2, name: "مروحية هجومية", xpNeeded: 250, scale: 1.35, speed: 0.40, color: 0x10b981 },
+        { level: 3, name: "مقاتلة نفاثة", xpNeeded: 500, scale: 1.75, speed: 0.46, color: 0xf59e0b },
+        { level: 4, name: "مدمرة فضائية", xpNeeded: 1000, scale: 2.2, speed: 0.52, color: 0xef4444 }
+      ];
+
+      function createShipMesh(stageIndex) {
+        const group = new THREE.Group();
+        const stage = EVOLUTION_STAGES[stageIndex];
+
+        const bodyGeo = new THREE.ConeGeometry(1.1, 3.6, 6);
+        bodyGeo.rotateX(Math.PI / 2);
+        const bodyMat = new THREE.MeshStandardMaterial({ color: stage.color, metalness: 0.6, roughness: 0.2 });
+        const body = new THREE.Mesh(bodyGeo, bodyMat);
+        group.add(body);
+
+        const wingSpan = 3.2 + stageIndex * 1.1;
+        const wingGeo = new THREE.BoxGeometry(wingSpan, 0.15, 1.1);
+        const wingMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, metalness: 0.4, roughness: 0.3 });
+        const wings = new THREE.Mesh(wingGeo, wingMat);
+        wings.position.z = 0.3;
+        group.add(wings);
+
+        if (stageIndex >= 2) {
+          const subWingGeo = new THREE.BoxGeometry(wingSpan * 0.6, 0.15, 0.7);
+          const subWings = new THREE.Mesh(subWingGeo, bodyMat);
+          subWings.position.z = 1.3;
+          group.add(subWings);
         }
 
-        bots.forEach(bot => {
-          if (Math.random() < 0.02) bot.angle += (Math.random() - 0.5) * 1.5;
-          bot.mesh.rotation.y = bot.angle + Math.PI;
-          bot.mesh.position.x -= Math.sin(bot.mesh.rotation.y) * bot.speed;
-          bot.mesh.position.z -= Math.cos(bot.mesh.rotation.y) * bot.speed;
-          if (Math.abs(bot.mesh.position.x) > 140 || Math.abs(bot.mesh.position.z) > 140) {
-            bot.angle += Math.PI;
-          }
-          if (Math.random() < 0.01) bot.score += 10;
+        const engineGeo = new THREE.SphereGeometry(0.45, 8, 8);
+        const engineMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
+        const engine = new THREE.Mesh(engineGeo, engineMat);
+        engine.position.z = 1.9;
+        group.add(engine);
+
+        group.scale.setScalar(stage.scale);
+        return group;
+      }
+
+      let gameStarted = false;
+      let playerName = "البطل";
+      let currentStage = 0;
+      let xp = 0;
+      let score = 0;
+      let playerShip = createShipMesh(0);
+      scene.add(playerShip);
+
+      const orbs = [];
+      const orbGeo = new THREE.OctahedronGeometry(0.7, 0);
+      const orbColors = [0x38bdf8, 0xfacc15, 0xa855f7, 0x4ade80];
+
+      for (let i = 0; i < 160; i++) {
+        const mat = new THREE.MeshStandardMaterial({
+          color: orbColors[Math.floor(Math.random() * orbColors.length)],
+          emissive: 0x111111, roughness: 0.2
+        });
+        const orb = new THREE.Mesh(orbGeo, mat);
+        orb.position.set((Math.random() - 0.5) * 260, 0, (Math.random() - 0.5) * 260);
+        scene.add(orb);
+        orbs.push(orb);
+      }
+
+      const bots = [];
+      const botNames = ["صقر_مصر", "النسر", "كابتن_عمر", "تنين_النار", "البرق", "الذئب", "شبح_السماء", "ألفا"];
+      for (let i = 0; i < 8; i++) {
+        const stageIdx = Math.floor(Math.random() * 2);
+        const mesh = createShipMesh(stageIdx);
+        mesh.position.set((Math.random() - 0.5) * 220, 0, (Math.random() - 0.5) * 220);
+        scene.add(mesh);
+        bots.push({
+          name: botNames[i % botNames.length],
+          mesh,
+          angle: Math.random() * Math.PI * 2,
+          score: (stageIdx + 1) * 120,
+          speed: 0.28 + Math.random() * 0.1
         });
       }
 
-      renderer.render(scene, camera);
+      let targetAngle = 0;
+      let isBoosting = false;
+      let touchStart = null;
+
+      window.addEventListener('mousemove', (e) => {
+        if (!gameStarted) return;
+        const dx = e.clientX - window.innerWidth / 2;
+        const dy = e.clientY - window.innerHeight / 2;
+        targetAngle = Math.atan2(dx, dy);
+      });
+      window.addEventListener('mousedown', () => { if (gameStarted) isBoosting = true; });
+      window.addEventListener('mouseup', () => { isBoosting = false; });
+
+      renderer.domElement.addEventListener('touchstart', (e) => {
+        if (e.touches.length > 0) {
+          touchStart = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+          if (e.touches.length > 1) isBoosting = true;
+        }
+      }, { passive: true });
+
+      renderer.domElement.addEventListener('touchmove', (e) => {
+        if (!touchStart || e.touches.length === 0) return;
+        const dx = e.touches[0].clientX - touchStart.x;
+        const dy = e.touches[0].clientY - touchStart.y;
+        if (Math.hypot(dx, dy) > 10) {
+          targetAngle = Math.atan2(dx, dy);
+        }
+      }, { passive: true });
+
+      renderer.domElement.addEventListener('touchend', () => { isBoosting = false; });
+
+      function updateHUD() {
+        const stage = EVOLUTION_STAGES[currentStage];
+        document.getElementById('lvl-text').innerText = `المستوى ${stage.level}`;
+        document.getElementById('ship-title').innerText = stage.name;
+        const pct = Math.min(100, (xp / stage.xpNeeded) * 100);
+        document.getElementById('xp-bar').style.width = pct + '%';
+
+        const allPlayers = [{ name: playerName, score, isMe: true }, ...bots.map(b => ({ name: b.name, score: b.score, isMe: false }))];
+        allPlayers.sort((a, b) => b.score - a.score);
+        document.getElementById('lb-list').innerHTML = allPlayers.slice(0, 5).map((p, i) =>
+          `<div class="lb-row ${p.isMe ? 'lb-me' : ''}"><span>${i + 1}. ${p.name}</span><span>${Math.floor(p.score)}</span></div>`
+        ).join('');
+      }
+
+      function checkEvolution() {
+        const stage = EVOLUTION_STAGES[currentStage];
+        if (xp >= stage.xpNeeded && currentStage < EVOLUTION_STAGES.length - 1) {
+          xp -= stage.xpNeeded;
+          currentStage++;
+          const pos = playerShip.position.clone();
+          const rot = playerShip.rotation.clone();
+          scene.remove(playerShip);
+          playerShip = createShipMesh(currentStage);
+          playerShip.position.copy(pos);
+          playerShip.rotation.copy(rot);
+          scene.add(playerShip);
+
+          const banner = document.getElementById('evo-banner');
+          banner.innerText = `⚡ تطورت إلى: ${EVOLUTION_STAGES[currentStage].name}!`;
+          banner.classList.add('show');
+          setTimeout(() => banner.classList.remove('show'), 2500);
+        }
+      }
+
+      startCallback = function() {
+        const inputName = document.getElementById('player-name').value.trim();
+        if (inputName) playerName = inputName;
+        document.getElementById('start-screen').style.display = 'none';
+        document.getElementById('hud').style.display = 'flex';
+        gameStarted = true;
+        updateHUD();
+      };
+
+      engineReady = true;
+      const msg = document.getElementById('status-msg');
+      msg.innerText = "✅ المحرك جاهز! اضغط ابدأ اللعب الآن";
+      msg.style.color = "#4ade80";
+
+      function animate() {
+        requestAnimationFrame(animate);
+        orbs.forEach(orb => { orb.rotation.y += 0.03; orb.rotation.x += 0.02; });
+
+        if (gameStarted) {
+          const stage = EVOLUTION_STAGES[currentStage];
+          const moveSpeed = stage.speed * (isBoosting ? 1.65 : 1.0);
+
+          const currentY = playerShip.rotation.y;
+          let diff = (targetAngle + Math.PI) - currentY;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          playerShip.rotation.y += diff * 0.1;
+          playerShip.rotation.z = THREE.MathUtils.clamp(-diff * 0.8, -0.6, 0.6);
+
+          playerShip.position.x -= Math.sin(playerShip.rotation.y) * moveSpeed;
+          playerShip.position.z -= Math.cos(playerShip.rotation.y) * moveSpeed;
+
+          playerShip.position.x = THREE.MathUtils.clamp(playerShip.position.x, -145, 145);
+          playerShip.position.z = THREE.MathUtils.clamp(playerShip.position.z, -145, 145);
+
+          camera.position.x = THREE.MathUtils.lerp(camera.position.x, playerShip.position.x, 0.08);
+          camera.position.z = THREE.MathUtils.lerp(camera.position.z, playerShip.position.z + 24 + currentStage * 3, 0.08);
+          camera.position.y = THREE.MathUtils.lerp(camera.position.y, 26 + currentStage * 4, 0.08);
+          camera.lookAt(playerShip.position);
+
+          const collectRadius = 2.2 + currentStage * 0.7;
+          for (let i = orbs.length - 1; i >= 0; i--) {
+            if (playerShip.position.distanceTo(orbs[i].position) < collectRadius) {
+              orbs[i].position.set((Math.random() - 0.5) * 260, 0, (Math.random() - 0.5) * 260);
+              xp += 20;
+              score += 20;
+              checkEvolution();
+              updateHUD();
+            }
+          }
+
+          bots.forEach(bot => {
+            if (Math.random() < 0.02) bot.angle += (Math.random() - 0.5) * 1.5;
+            bot.mesh.rotation.y = bot.angle + Math.PI;
+            bot.mesh.position.x -= Math.sin(bot.mesh.rotation.y) * bot.speed;
+            bot.mesh.position.z -= Math.cos(bot.mesh.rotation.y) * bot.speed;
+            if (Math.abs(bot.mesh.position.x) > 140 || Math.abs(bot.mesh.position.z) > 140) {
+              bot.angle += Math.PI;
+            }
+            if (Math.random() < 0.01) bot.score += 10;
+          });
+        }
+
+        renderer.render(scene, camera);
+      }
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      animate();
     }
-
-    window.addEventListener('resize', () => {
-      camera.aspect = window.innerWidth / window.innerHeight;
-      camera.updateProjectionMatrix();
-      renderer.setSize(window.innerWidth, window.innerHeight);
-    });
-
-    animate();
   </script>
 </body>
 </html>
