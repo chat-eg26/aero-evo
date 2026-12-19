@@ -3,84 +3,109 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>AeroEvo 3D</title>
+  <title>AeroEvo - معركة الـ 20 مرحلة</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
-    body, html { width: 100%; height: 100%; overflow: hidden; background: #070b14; font-family: system-ui, -apple-system, sans-serif; touch-action: none; }
+    body, html { width: 100%; height: 100%; overflow: hidden; background: #09150e; font-family: system-ui, -apple-system, sans-serif; touch-action: none; }
     canvas { display: block; width: 100%; height: 100%; }
 
     #hud {
       position: absolute; inset: 0; pointer-events: none;
-      display: flex; flex-direction: column; justify-content: space-between; padding: 16px;
+      display: flex; flex-direction: column; justify-content: space-between; padding: 12px;
     }
-    .top-bar { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+    .top-bar { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
     .panel {
-      background: rgba(15, 23, 42, 0.85); backdrop-filter: blur(8px);
+      background: rgba(15, 23, 42, 0.86); backdrop-filter: blur(8px);
       border: 1px solid rgba(56, 189, 248, 0.4); border-radius: 14px;
-      padding: 10px 14px; color: #fff; box-shadow: 0 8px 25px rgba(0,0,0,0.6);
+      padding: 9px 13px; color: #fff; box-shadow: 0 8px 25px rgba(0,0,0,0.6);
     }
-    .level-badge { font-size: 16px; font-weight: bold; color: #38bdf8; }
-    .ship-name { font-size: 13px; color: #cbd5e1; margin-top: 2px; }
-    .xp-container { width: 155px; height: 8px; background: rgba(255,255,255,0.15); border-radius: 99px; margin-top: 6px; overflow: hidden; }
-    #xp-bar { width: 0%; height: 100%; background: linear-gradient(90deg, #0ea5e9, #22d3ee); transition: width 0.2s ease; }
+    .level-badge { font-size: 15px; font-weight: bold; color: #38bdf8; }
+    .ship-name { font-size: 12px; color: #e2e8f0; margin-top: 2px; }
+    .bar-bg { width: 145px; height: 7px; background: rgba(255,255,255,0.15); border-radius: 99px; margin-top: 5px; overflow: hidden; }
+    #xp-bar { width: 0%; height: 100%; background: linear-gradient(90deg, #0ea5e9, #22d3ee); transition: width 0.2s; }
+    #hp-bar { width: 100%; height: 100%; background: linear-gradient(90deg, #22c55e, #4ade80); transition: width 0.15s; }
+    #zone-badge { font-size: 11px; color: #4ade80; margin-top: 5px; font-weight: bold; }
 
-    .leaderboard { min-width: 135px; font-size: 12px; }
-    .leaderboard h4 { color: #fbbf24; margin-bottom: 5px; font-size: 13px; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 3px; }
+    .leaderboard { min-width: 130px; font-size: 11px; }
+    .leaderboard h4 { color: #fbbf24; margin-bottom: 4px; font-size: 12px; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 2px; }
     .lb-row { display: flex; justify-content: space-between; margin: 2px 0; color: #e2e8f0; }
     .lb-me { color: #38bdf8; font-weight: bold; }
 
     #evo-banner {
-      position: absolute; top: 26%; left: 50%; transform: translate(-50%, -50%) scale(0.8);
+      position: absolute; top: 24%; left: 50%; transform: translate(-50%, -50%) scale(0.8);
       background: linear-gradient(135deg, #0284c7, #4f46e5);
-      color: #fff; padding: 12px 24px; border-radius: 50px; font-size: 17px; font-weight: bold;
+      color: #fff; padding: 10px 22px; border-radius: 50px; font-size: 16px; font-weight: bold;
       box-shadow: 0 0 25px rgba(56, 189, 248, 0.9); opacity: 0; transition: all 0.3s ease;
-      text-align: center; width: max-content; max-width: 90%;
+      text-align: center; width: max-content; max-width: 92%;
     }
     #evo-banner.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 
-    .bottom-controls {
-      display: flex; justify-content: flex-end; align-items: flex-end; width: 100%;
+    .bottom-bar {
+      display: flex; justify-content: space-between; align-items: flex-end; width: 100%;
+    }
+    #minimap {
+      width: 105px; height: 105px; border-radius: 50%;
+      background: rgba(15, 23, 42, 0.88); border: 2px solid rgba(56, 189, 248, 0.6);
+      box-shadow: 0 4px 15px rgba(0,0,0,0.6);
+    }
+    .action-btns { display: flex; gap: 12px; align-items: center; }
+    .ctrl-btn {
+      pointer-events: auto; border-radius: 50%; color: #fff; font-weight: bold;
+      display: flex; align-items: center; justify-content: center; flex-direction: column;
+      box-shadow: 0 0 20px rgba(0,0,0,0.6);
     }
     #boost-btn {
-      pointer-events: auto; width: 72px; height: 72px; border-radius: 50%;
-      background: radial-gradient(circle, rgba(245, 158, 11, 0.9), rgba(217, 119, 6, 0.95));
-      border: 3px solid #fef3c7; color: #fff; font-weight: bold; font-size: 14px;
-      box-shadow: 0 0 20px rgba(245, 158, 11, 0.6); display: flex; align-items: center; justify-content: center;
+      width: 64px; height: 64px; font-size: 12px;
+      background: radial-gradient(circle, rgba(245, 158, 11, 0.92), rgba(217, 119, 6, 0.98));
+      border: 2px solid #fef3c7;
     }
-    #boost-btn:active { transform: scale(0.92); }
+    #fire-btn {
+      width: 78px; height: 78px; font-size: 14px;
+      background: radial-gradient(circle, rgba(239, 68, 68, 0.92), rgba(185, 28, 28, 0.98));
+      border: 3px solid #fecaca;
+    }
+    .ctrl-btn:active { transform: scale(0.92); }
 
-    #start-screen {
+    #start-screen, #gameover-screen {
       position: fixed; inset: 0; background: radial-gradient(circle at center, #0f172a, #050811);
       display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 9999; padding: 20px;
     }
-    #start-screen h1 { font-size: 40px; color: #fff; letter-spacing: 2px; text-shadow: 0 0 25px #0ea5e9; margin-bottom: 8px; }
-    #start-screen p { color: #94a3b8; margin-bottom: 24px; font-size: 15px; text-align: center; }
+    h1 { font-size: 38px; color: #fff; letter-spacing: 2px; text-shadow: 0 0 25px #0ea5e9; margin-bottom: 8px; text-align: center; }
+    .sub-p { color: #94a3b8; margin-bottom: 20px; font-size: 14px; text-align: center; line-height: 1.5; }
     #player-name {
       padding: 12px 18px; font-size: 16px; border-radius: 10px; border: 1px solid #38bdf8;
       background: rgba(30, 41, 59, 0.95); color: #fff; text-align: center; margin-bottom: 16px; outline: none; width: 240px;
     }
-    #play-btn {
-      padding: 15px 44px; font-size: 19px; font-weight: bold; color: #fff; border: none; border-radius: 12px;
+    .main-btn {
+      padding: 14px 40px; font-size: 18px; font-weight: bold; color: #fff; border: none; border-radius: 12px;
       background: linear-gradient(90deg, #0284c7, #2563eb); cursor: pointer; box-shadow: 0 0 25px rgba(37, 99, 235, 0.8);
     }
-    #play-btn:active { transform: scale(0.96); }
+    .main-btn:active { transform: scale(0.96); }
   </style>
 </head>
 <body>
 
   <div id="start-screen">
-    <h1>AERO EVO</h1>
-    <p>اجمع مكعبات الطاقة وتطور لأقوى مقاتلة في السماء!</p>
+    <h1>AERO EVO 20</h1>
+    <p class="sub-p">20 مرحلة تطور: جندي ➔ دبابة ➔ غواصة ➔ مسيّرة ➔ تنين آلي<br>حارب الأعداء وتطور وسيطر على الخريطة!</p>
     <input type="text" id="player-name" placeholder="اكتب اسمك هنا..." maxlength="14" value="البطل" />
-    <button id="play-btn" type="button">ابدأ اللعب الآن</button>
+    <button id="play-btn" class="main-btn" type="button">ابدأ المعركة</button>
+  </div>
+
+  <div id="gameover-screen" style="display:none;">
+    <h1 style="color:#ef4444; text-shadow:0 0 25px #ef4444;">تم تدمير مركبتك!</h1>
+    <p class="sub-p" id="final-stats">وصلت إلى المستوى 1 • النقاط: 0</p>
+    <button id="respawn-btn" class="main-btn" type="button">العب مرة أخرى</button>
   </div>
 
   <div id="hud" style="display:none;">
     <div class="top-bar">
       <div class="panel">
-        <div class="level-badge" id="lvl-text">المستوى 1</div>
-        <div class="ship-name" id="ship-title">درون استطلاع خفيف</div>
-        <div class="xp-container"><div id="xp-bar"></div></div>
+        <div class="level-badge" id="lvl-text">المستوى 1 / 20</div>
+        <div class="ship-name" id="ship-title">جندي مشاة</div>
+        <div class="bar-bg"><div id="hp-bar"></div></div>
+        <div class="bar-bg"><div id="xp-bar"></div></div>
+        <div id="zone-badge">🌲 فوق السهول</div>
       </div>
 
       <div class="panel leaderboard">
@@ -91,8 +116,12 @@
 
     <div id="evo-banner">⚡ تطور جديد!</div>
 
-    <div class="bottom-controls">
-      <div id="boost-btn">⚡ سرعة</div>
+    <div class="bottom-bar">
+      <canvas id="minimap" width="105" height="105"></canvas>
+      <div class="action-btns">
+        <div id="boost-btn" class="ctrl-btn">⚡ سرعة</div>
+        <div id="fire-btn" class="ctrl-btn">🔥 هجوم</div>
+      </div>
     </div>
   </div>
 
@@ -101,6 +130,8 @@
   <script>
     const canvas = document.getElementById('gameCanvas');
     const ctx = canvas.getContext('2d');
+    const miniCanvas = document.getElementById('minimap');
+    const miniCtx = miniCanvas.getContext('2d');
 
     function resize() {
       canvas.width = window.innerWidth;
@@ -109,104 +140,282 @@
     window.addEventListener('resize', resize);
     resize();
 
-    const WORLD_SIZE = 2400;
-    const EVOLUTION_STAGES = [
-      { level: 1, name: "درون استطلاع خفيف", xpNeeded: 100, size: 22, speed: 4.2, color: "#38bdf8", glow: "#0284c7" },
-      { level: 2, name: "مروحية هجومية", xpNeeded: 250, size: 28, speed: 4.8, color: "#10b981", glow: "#059669" },
-      { level: 3, name: "مقاتلة نفاثة", xpNeeded: 500, size: 35, speed: 5.5, color: "#f59e0b", glow: "#d97706" },
-      { level: 4, name: "مدمرة فضائية", xpNeeded: 1000, size: 44, speed: 6.2, color: "#ef4444", glow: "#dc2626" }
+    const WORLD_SIZE = 4800;
+    const HALF_W = WORLD_SIZE / 2;
+
+    // 20 مرحلة تطور مقسمة إلى 4 عصور (land, sea, air, future)
+    const STAGES = [
+      // العصر 1: البر (1 - 5)
+      { lvl: 1,  name: "جندي مشاة",           era: "land",   xp: 60,   hp: 100, dmg: 12, size: 15, spd: 3.6, color: "#4ade80", rate: 26 },
+      { lvl: 2,  name: "جندي صاعقة مدرع",     era: "land",   xp: 110,  hp: 130, dmg: 15, size: 17, spd: 3.8, color: "#22c55e", rate: 24 },
+      { lvl: 3,  name: "سيارة استطلاع مدرعة", era: "land",   xp: 180,  hp: 170, dmg: 19, size: 20, spd: 4.3, color: "#84cc16", rate: 22 },
+      { lvl: 4,  name: "دبابة قتالية خفيفة",  era: "land",   xp: 270,  hp: 230, dmg: 25, size: 23, spd: 3.9, color: "#eab308", rate: 24 },
+      { lvl: 5,  name: "دبابة عملاقة ثقيلة",  era: "land",   xp: 380,  hp: 300, dmg: 32, size: 26, spd: 3.7, color: "#ca8a04", rate: 25 },
+
+      // العصر 2: البحر والغوص (6 - 10)
+      { lvl: 6,  name: "مدرعة برمائية",       era: "sea",    xp: 500,  hp: 360, dmg: 36, size: 27, spd: 4.2, color: "#2dd4bf", rate: 22 },
+      { lvl: 7,  name: "زورق صواريخ سريع",    era: "sea",    xp: 650,  hp: 420, dmg: 42, size: 29, spd: 4.7, color: "#06b6d4", rate: 19 },
+      { lvl: 8,  name: "غواصة شبحية (تختفي)", era: "sea",    xp: 820,  hp: 490, dmg: 48, size: 31, spd: 4.5, color: "#0284c7", rate: 20, stealth: true },
+      { lvl: 9,  name: "مدمرة بحرية",         era: "sea",    xp: 1020, hp: 580, dmg: 56, size: 34, spd: 4.4, color: "#2563eb", rate: 18 },
+      { lvl: 10, name: "حاملة طائرات عملاقة", era: "sea",    xp: 1250, hp: 700, dmg: 65, size: 38, spd: 4.2, color: "#1d4ed8", rate: 17 },
+
+      // العصر 3: الجو والطيران فوق الجبال (11 - 15)
+      { lvl: 11, name: "مسيّرة برمائية (تغوص وتطير)", era: "air", xp: 1500, hp: 760,  dmg: 72,  size: 32, spd: 4.9, color: "#38bdf8", rate: 16, stealth: true },
+      { lvl: 12, name: "مسيّرة قتالية ثقيلة",  era: "air",    xp: 1800, hp: 850,  dmg: 80,  size: 35, spd: 5.1, color: "#818cf8", rate: 15 },
+      { lvl: 13, name: "مروحية هجومية أباتشي",era: "air",    xp: 2150, hp: 960,  dmg: 90,  size: 38, spd: 5.2, color: "#a855f7", rate: 14 },
+      { lvl: 14, name: "مقاتلة نفاثة شبحية",  era: "air",    xp: 2550, hp: 1100, dmg: 105, size: 41, spd: 5.7, color: "#d946ef", rate: 13 },
+      { lvl: 15, name: "قاذفة استراتيجية",    era: "air",    xp: 3000, hp: 1280, dmg: 120, size: 45, spd: 5.4, color: "#ec4899", rate: 13 },
+
+      // العصر 4: تكنولوجيا المستقبل والأساطير (16 - 20)
+      { lvl: 16, name: "مقاتلة بلازما",       era: "future", xp: 3500, hp: 1480, dmg: 140, size: 47, spd: 5.9, color: "#f43f5e", rate: 12 },
+      { lvl: 17, name: "سفينة حربية مدارية",  era: "future", xp: 4100, hp: 1700, dmg: 160, size: 50, spd: 5.8, color: "#fb923c", rate: 11 },
+      { lvl: 18, name: "مدمرة كواكب",         era: "future", xp: 4800, hp: 2000, dmg: 185, size: 54, spd: 5.7, color: "#f97316", rate: 11 },
+      { lvl: 19, name: "التنين الآلي الأسطوري",era: "future", xp: 5600, hp: 2400, dmg: 215, size: 58, spd: 6.1, color: "#ef4444", rate: 10 },
+      { lvl: 20, name: "إمبراطور المجرة 👑",  era: "future", xp: 99999,hp: 3000, dmg: 260, size: 64, spd: 6.4, color: "#fbbf24", rate: 9 }
+    ];
+
+    // البحيرات الخمس
+    const lakes = [
+      { x: -1050, y: -850, rx: 520, ry: 380 },
+      { x: 1100,  y: 850,  rx: 560, ry: 400 },
+      { x: -1150, y: 1150, rx: 480, ry: 360 },
+      { x: 1050,  y: -1150,rx: 500, ry: 370 },
+      { x: 0,     y: 0,    rx: 420, ry: 420 }
+    ];
+
+    // الأنهار المتصلة بين البحيرات
+    const rivers = [
+      { x1: -1050, y1: -850, x2: 0, y2: 0, width: 170 },
+      { x1: 0, y1: 0, x2: 1100, y2: 850, width: 170 },
+      { x1: -1150, y1: 1150, x2: 0, y2: 0, width: 160 },
+      { x1: 0, y1: 0, x2: 1050, y2: -1150, width: 160 }
+    ];
+
+    // الجبال الصلبة
+    const mountains = [
+      { x: -500,  y: -1450, r: 240, snow: true },
+      { x: 1450,  y: -150,  r: 270, snow: true },
+      { x: -1550, y: 200,   r: 250, snow: true },
+      { x: 350,   y: 1500,  r: 240, snow: true },
+      { x: -450,  y: 780,   r: 180, snow: false },
+      { x: 600,   y: -600,  r: 190, snow: false },
+      { x: 650,   y: 250,   r: 160, snow: false },
+      { x: -750,  y: -150,  r: 170, snow: false }
     ];
 
     let gameStarted = false;
+    let cameraZoom = 1.0;
+    let waterWave = 0;
+
     let player = {
-      name: "البطل",
-      x: 0,
-      y: 0,
-      angle: 0,
-      stage: 0,
-      xp: 0,
-      score: 0,
-      boosting: false,
-      trail: []
+      name: "البطل", x: 0, y: 520, angle: -Math.PI / 2,
+      stage: 0, xp: 0, score: 0, hp: 100, maxHp: 100,
+      boosting: false, firing: false, cooldown: 0, trail: [], hidden: false
     };
 
-    // توليد مكعبات الطاقة
     const orbs = [];
-    const orbColors = ["#38bdf8", "#facc15", "#c084fc", "#4ade80", "#fb7185"];
-    for (let i = 0; i < 220; i++) {
-      orbs.push({
-        x: (Math.random() - 0.5) * WORLD_SIZE,
-        y: (Math.random() - 0.5) * WORLD_SIZE,
-        r: 7 + Math.random() * 4,
-        color: orbColors[Math.floor(Math.random() * orbColors.length)],
-        pulse: Math.random() * Math.PI * 2
-      });
-    }
-
-    // توليد البوتات الذكية
+    const bullets = [];
+    const particles = [];
     const bots = [];
-    const botNames = ["صقر_مصر", "النسر", "كابتن_عمر", "تنين_النار", "البرق", "الذئب", "شبح_السماء", "ألفا", "الصياد", "العاصفة"];
-    for (let i = 0; i < 12; i++) {
-      const st = Math.floor(Math.random() * 3);
-      bots.push({
-        name: botNames[i % botNames.length],
-        x: (Math.random() - 0.5) * WORLD_SIZE,
-        y: (Math.random() - 0.5) * WORLD_SIZE,
-        angle: Math.random() * Math.PI * 2,
-        stage: st,
-        score: (st + 1) * 140,
-        trail: []
-      });
+
+    function spawnOrb(i, customX, customY, customVal) {
+      if (customX !== undefined) {
+        return { x: customX, y: customY, r: 10, color: "#fbbf24", val: customVal, pulse: 0 };
+      }
+      const isWater = i % 3 === 0;
+      let ox, oy, color, val, r;
+      if (isWater) {
+        const l = lakes[Math.floor(Math.random() * lakes.length)];
+        const a = Math.random() * Math.PI * 2;
+        const d = Math.random() * 0.75;
+        ox = l.x + Math.cos(a) * l.rx * d;
+        oy = l.y + Math.sin(a) * l.ry * d;
+        color = "#00f2fe"; val = 35; r = 8;
+      } else {
+        ox = (Math.random() - 0.5) * (WORLD_SIZE - 140);
+        oy = (Math.random() - 0.5) * (WORLD_SIZE - 140);
+        const cols = ["#facc15", "#c084fc", "#4ade80", "#fb7185"];
+        color = cols[Math.floor(Math.random() * cols.length)];
+        val = 22; r = 7;
+      }
+      return { x: ox, y: oy, r, color, val, pulse: Math.random() * 6 };
     }
 
-    // التحكم باللمس (Joystick افتراضي) والماوس
+    const botNames = ["صقر_مصر", "النسر", "كابتن_عمر", "تنين_النار", "البرق", "الذئب", "شبح_السماء", "ألفا", "الصياد", "العاصفة", "فارس", "نجم_الشمال", "المدمر", "الجوكر", "الأسد", "الرامي"];
+
+    function createBot(i) {
+      const st = Math.floor(Math.random() * 14);
+      const sData = STAGES[st];
+      return {
+        id: i, name: botNames[i % botNames.length],
+        x: (Math.random() - 0.5) * (WORLD_SIZE - 300),
+        y: (Math.random() - 0.5) * (WORLD_SIZE - 300),
+        angle: Math.random() * Math.PI * 2,
+        stage: st, hp: sData.hp, maxHp: sData.hp,
+        score: (st + 1) * 200, cooldown: 0, trail: [], hidden: false
+      };
+    }
+
+    function resetGame() {
+      const nameVal = document.getElementById('player-name').value.trim();
+      if (nameVal) player.name = nameVal;
+      player.x = 0; player.y = 520; player.angle = -Math.PI / 2;
+      player.stage = 0; player.xp = 0; player.score = 0;
+      player.hp = STAGES[0].hp; player.maxHp = STAGES[0].hp;
+      player.trail = []; player.hidden = false;
+
+      orbs.length = 0;
+      for (let i = 0; i < 360; i++) orbs.push(spawnOrb(i));
+
+      bots.length = 0;
+      for (let i = 0; i < 18; i++) bots.push(createBot(i));
+
+      bullets.length = 0;
+      particles.length = 0;
+      gameStarted = true;
+      document.getElementById('start-screen').style.display = 'none';
+      document.getElementById('gameover-screen').style.display = 'none';
+      document.getElementById('hud').style.display = 'flex';
+    }
+
+    document.getElementById('play-btn').addEventListener('click', resetGame);
+    document.getElementById('respawn-btn').addEventListener('click', resetGame);
+
+    // حساب المسافة لقطعة مستقيمة (للتحقق من الأنهار)
+    function distToSegment(px, py, x1, y1, x2, y2) {
+      const l2 = (x2 - x1) ** 2 + (y2 - y1) ** 2;
+      if (l2 === 0) return Math.hypot(px - x1, py - y1);
+      let t = ((px - x1) * (x2 - x1) + (py - y1) * (y2 - y1)) / l2;
+      t = Math.max(0, Math.min(1, t));
+      return Math.hypot(px - (x1 + t * (x2 - x1)), py - (y1 + t * (y2 - y1)));
+    }
+
+    function isInWater(x, y) {
+      for (const l of lakes) {
+        if (Math.hypot((x - l.x) / l.rx, (y - l.y) / l.ry) < 1.0) return true;
+      }
+      for (const r of rivers) {
+        if (distToSegment(x, y, r.x1, r.y1, r.x2, r.y2) < r.width / 2) return true;
+      }
+      return false;
+    }
+
+    function resolveMountainCollision(entity) {
+      const st = STAGES[entity.stage];
+      // الطائرات والمستقبل (المستوى 11+) تحلق فوق الجبال بحرية
+      if (st.era === "air" || st.era === "future") return;
+      for (const m of mountains) {
+        const dx = entity.x - m.x;
+        const dy = entity.y - m.y;
+        const dist = Math.hypot(dx, dy);
+        const minDist = m.r + st.size;
+        if (dist < minDist && dist > 0) {
+          entity.x = m.x + (dx / dist) * minDist;
+          entity.y = m.y + (dy / dist) * minDist;
+        }
+      }
+    }
+
+    // التحكم باللمس والماوس
     let joystick = { active: false, startX: 0, startY: 0, currX: 0, currY: 0 };
 
     canvas.addEventListener('touchstart', (e) => {
       if (!gameStarted) return;
       const t = e.touches[0];
       joystick.active = true;
-      joystick.startX = t.clientX;
-      joystick.startY = t.clientY;
-      joystick.currX = t.clientX;
-      joystick.currY = t.clientY;
+      joystick.startX = t.clientX; joystick.startY = t.clientY;
+      joystick.currX = t.clientX; joystick.currY = t.clientY;
     }, { passive: true });
 
     canvas.addEventListener('touchmove', (e) => {
       if (!joystick.active) return;
       const t = e.touches[0];
-      joystick.currX = t.clientX;
-      joystick.currY = t.clientY;
+      joystick.currX = t.clientX; joystick.currY = t.clientY;
       const dx = joystick.currX - joystick.startX;
       const dy = joystick.currY - joystick.startY;
-      if (Math.hypot(dx, dy) > 8) {
-        player.angle = Math.atan2(dy, dx);
-      }
+      if (Math.hypot(dx, dy) > 8) player.angle = Math.atan2(dy, dx);
     }, { passive: true });
 
-    canvas.addEventListener('touchend', () => {
-      joystick.active = false;
-    });
+    canvas.addEventListener('touchend', () => { joystick.active = false; });
 
     window.addEventListener('mousemove', (e) => {
       if (!gameStarted || joystick.active) return;
-      const dx = e.clientX - canvas.width / 2;
-      const dy = e.clientY - canvas.height / 2;
-      player.angle = Math.atan2(dy, dx);
+      player.angle = Math.atan2(e.clientY - canvas.height / 2, e.clientX - canvas.width / 2);
     });
+    window.addEventListener('mousedown', () => { if (gameStarted) player.firing = true; });
+    window.addEventListener('mouseup', () => { player.firing = false; });
 
     const boostBtn = document.getElementById('boost-btn');
     boostBtn.addEventListener('touchstart', (e) => { e.stopPropagation(); player.boosting = true; }, { passive: true });
     boostBtn.addEventListener('touchend', (e) => { e.stopPropagation(); player.boosting = false; });
-    boostBtn.addEventListener('mousedown', () => player.boosting = true);
-    boostBtn.addEventListener('mouseup', () => player.boosting = false);
 
-    function updateHUD() {
-      const st = EVOLUTION_STAGES[player.stage];
-      document.getElementById('lvl-text').innerText = `المستوى ${st.level}`;
+    const fireBtn = document.getElementById('fire-btn');
+    fireBtn.addEventListener('touchstart', (e) => { e.stopPropagation(); player.firing = true; }, { passive: true });
+    fireBtn.addEventListener('touchend', (e) => { e.stopPropagation(); player.firing = false; });
+
+    function shootBullet(owner, isPlayer) {
+      const st = STAGES[owner.stage];
+      if (owner.cooldown > 0) return;
+      owner.cooldown = st.rate;
+      owner.hidden = false; // إطلاق النار يكشف الغواصة مؤقتاً
+
+      const speed = st.spd + 6.5;
+      bullets.push({
+        x: owner.x + Math.cos(owner.angle) * (st.size + 8),
+        y: owner.y + Math.sin(owner.angle) * (st.size + 8),
+        vx: Math.cos(owner.angle) * speed,
+        vy: Math.sin(owner.angle) * speed,
+        dmg: st.dmg,
+        stage: owner.stage,
+        color: st.color,
+        ownerId: isPlayer ? "player" : owner.id,
+        life: 65
+      });
+    }
+
+    function spawnExplosion(x, y, color, count) {
+      for (let i = 0; i < count; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const s = 1 + Math.random() * 5;
+        particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, color, life: 25 + Math.random() * 15, size: 3 + Math.random() * 4 });
+      }
+    }
+
+    function checkEvolution() {
+      const st = STAGES[player.stage];
+      if (player.xp >= st.xp && player.stage < STAGES.length - 1) {
+        player.xp -= st.xp;
+        player.stage++;
+        const nextSt = STAGES[player.stage];
+        player.maxHp = nextSt.hp;
+        player.hp = nextSt.hp;
+
+        const banner = document.getElementById('evo-banner');
+        banner.innerText = `⚡ مستوى ${nextSt.lvl}: ${nextSt.name}!`;
+        banner.classList.add('show');
+        setTimeout(() => banner.classList.remove('show'), 2500);
+      }
+    }
+
+    function updateHUD(inWater) {
+      const st = STAGES[player.stage];
+      document.getElementById('lvl-text').innerText = `المستوى ${st.lvl} / 20`;
       document.getElementById('ship-title').innerText = st.name;
-      const pct = Math.min(100, (player.xp / st.xpNeeded) * 100);
-      document.getElementById('xp-bar').style.width = pct + '%';
+      document.getElementById('hp-bar').style.width = Math.max(0, (player.hp / player.maxHp) * 100) + '%';
+      const xpPct = player.stage === 19 ? 100 : Math.min(100, (player.xp / st.xp) * 100);
+      document.getElementById('xp-bar').style.width = xpPct + '%';
+
+      const zoneEl = document.getElementById('zone-badge');
+      if (player.hidden) {
+        zoneEl.innerText = "🤿 وضع الغوص الشبح (مخفي عن الأعداء!)";
+        zoneEl.style.color = "#38bdf8";
+      } else if (inWater) {
+        zoneEl.innerText = st.era === "land" ? "🌊 في الماء (حركة أبطأ للدبابات)" : "💧 في الماء (طاقة وسرعة إضافية)";
+        zoneEl.style.color = "#38bdf8";
+      } else {
+        zoneEl.innerText = st.era === "air" || st.era === "future" ? "☁️ تحليق حر فوق الجبال" : "🌲 فوق اليابسة";
+        zoneEl.style.color = "#4ade80";
+      }
 
       const all = [{ name: player.name, score: player.score, me: true }, ...bots.map(b => ({ name: b.name, score: b.score, me: false }))];
       all.sort((a, b) => b.score - a.score);
@@ -215,216 +424,365 @@
       ).join('');
     }
 
-    function checkEvolution() {
-      const st = EVOLUTION_STAGES[player.stage];
-      if (player.xp >= st.xpNeeded && player.stage < EVOLUTION_STAGES.length - 1) {
-        player.xp -= st.xpNeeded;
-        player.stage++;
-        const banner = document.getElementById('evo-banner');
-        banner.innerText = `⚡ تطورت إلى: ${EVOLUTION_STAGES[player.stage].name}!`;
-        banner.classList.add('show');
-        setTimeout(() => banner.classList.remove('show'), 2500);
-      }
-    }
+    function drawTerrain() {
+      ctx.fillStyle = "#132a1c";
+      ctx.fillRect(-HALF_W, -HALF_W, WORLD_SIZE, WORLD_SIZE);
 
-    // دالة رسم الطائرة بتفاصيل 2.5D وإضاءة
-    function drawShip(x, y, angle, stageIdx, name, trail, boosting) {
-      const st = EVOLUTION_STAGES[stageIdx];
-      const s = st.size;
+      waterWave += 0.04;
 
-      // رسم ذيل اللهب والدخان
-      trail.forEach((pt, idx) => {
-        const ratio = idx / trail.length;
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, s * 0.25 * ratio, 0, Math.PI * 2);
-        ctx.fillStyle = boosting ? `rgba(251, 191, 36, ${ratio * 0.6})` : `rgba(56, 189, 248, ${ratio * 0.4})`;
-        ctx.fill();
+      // رسم الأنهار المتصلة
+      rivers.forEach(r => {
+        ctx.strokeStyle = "#3f3828";
+        ctx.lineWidth = r.width + 26;
+        ctx.lineCap = "round";
+        ctx.beginPath(); ctx.moveTo(r.x1, r.y1); ctx.lineTo(r.x2, r.y2); ctx.stroke();
+
+        ctx.strokeStyle = "#0369a1";
+        ctx.lineWidth = r.width;
+        ctx.beginPath(); ctx.moveTo(r.x1, r.y1); ctx.lineTo(r.x2, r.y2); ctx.stroke();
       });
 
+      // رسم البحيرات
+      lakes.forEach(l => {
+        ctx.beginPath();
+        ctx.ellipse(l.x, l.y, l.rx + 18, l.ry + 18, 0, 0, Math.PI * 2);
+        ctx.fillStyle = "#3f3828"; ctx.fill();
+
+        const grad = ctx.createRadialGradient(l.x, l.y, 20, l.x, l.y, l.rx);
+        grad.addColorStop(0, "#0284c7"); grad.addColorStop(1, "#0369a1");
+        ctx.beginPath();
+        ctx.ellipse(l.x, l.y, l.rx, l.ry, 0, 0, Math.PI * 2);
+        ctx.fillStyle = grad; ctx.fill();
+
+        ctx.strokeStyle = "rgba(186, 230, 253, 0.25)";
+        ctx.lineWidth = 3;
+        const wScale = 0.65 + Math.sin(waterWave) * 0.04;
+        ctx.beginPath();
+        ctx.ellipse(l.x, l.y, l.rx * wScale, l.ry * wScale, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      });
+
+      // رسم الجبال الصلبة
+      mountains.forEach(m => {
+        ctx.beginPath(); ctx.arc(m.x + 20, m.y + 25, m.r, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(0,0,0,0.5)"; ctx.fill();
+
+        ctx.beginPath(); ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+        ctx.fillStyle = "#475569"; ctx.fill();
+
+        ctx.beginPath(); ctx.arc(m.x - 8, m.y - 8, m.r * 0.65, 0, Math.PI * 2);
+        ctx.fillStyle = "#64748b"; ctx.fill();
+
+        if (m.snow) {
+          ctx.beginPath(); ctx.arc(m.x - 12, m.y - 12, m.r * 0.35, 0, Math.PI * 2);
+          ctx.fillStyle = "#f1f5f9"; ctx.fill();
+        }
+      });
+
+      ctx.strokeStyle = "#ef4444";
+      ctx.lineWidth = 10;
+      ctx.strokeRect(-HALF_W, -HALF_W, WORLD_SIZE, WORLD_SIZE);
+    }
+
+    function drawEntity(ent, isPlayer) {
+      const st = STAGES[ent.stage];
+      const s = st.size;
+
+      // إخفاء الغواصة عن اللاعب إذا كانت غائصة وهي بوت
+      if (!isPlayer && ent.hidden) return;
+
       ctx.save();
-      ctx.translate(x, y);
+      if (ent.hidden) ctx.globalAlpha = 0.35; // شفافية للاعب عندما يغوص
 
-      // ظل الطائرة
-      ctx.save();
-      ctx.translate(10, 14);
-      ctx.rotate(angle);
-      ctx.fillStyle = "rgba(0,0,0,0.45)";
-      ctx.beginPath();
-      ctx.moveTo(s * 1.2, 0);
-      ctx.lineTo(-s * 0.9, -s * 0.85);
-      ctx.lineTo(-s * 0.5, 0);
-      ctx.lineTo(-s * 0.9, s * 0.85);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
+      ctx.translate(ent.x, ent.y);
 
-      ctx.rotate(angle);
-      ctx.shadowBlur = 18;
-      ctx.shadowColor = st.glow;
+      // شريط الصحة والاسم
+      ctx.fillStyle = "#fff";
+      ctx.font = "bold 12px system-ui";
+      ctx.textAlign = "center";
+      ctx.fillText(`[${st.lvl}] ${ent.name}`, 0, -s - 16);
 
-      // الأجنحة الخلفية
-      ctx.fillStyle = "#f8fafc";
-      ctx.beginPath();
-      ctx.moveTo(s * 0.2, 0);
-      ctx.lineTo(-s * 0.85, -s * 1.05);
-      ctx.lineTo(-s * 0.55, 0);
-      ctx.lineTo(-s * 0.85, s * 1.05);
-      ctx.closePath();
-      ctx.fill();
+      const hpW = Math.max(32, s * 1.4);
+      ctx.fillStyle = "rgba(0,0,0,0.6)";
+      ctx.fillRect(-hpW / 2, -s - 11, hpW, 5);
+      ctx.fillStyle = isPlayer ? "#4ade80" : "#ef4444";
+      ctx.fillRect(-hpW / 2, -s - 11, hpW * Math.max(0, ent.hp / ent.maxHp), 5);
 
-      // أجنحة إضافية للمستويات المتقدمة
-      if (stageIdx >= 2) {
+      ctx.rotate(ent.angle);
+      ctx.shadowBlur = 14;
+      ctx.shadowColor = st.color;
+
+      // رسم الشكل حسب العصر
+      if (st.era === "land") {
+        if (st.lvl <= 2) {
+          // جندي مشاة
+          ctx.fillStyle = st.color;
+          ctx.beginPath(); ctx.arc(0, 0, s * 0.7, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = "#1e293b";
+          ctx.fillRect(0, -3, s * 1.1, 6); // سلاح الجندي
+        } else {
+          // مدرعة / دبابة
+          ctx.fillStyle = "#1e293b";
+          ctx.fillRect(-s * 0.9, -s * 0.75, s * 1.8, s * 1.5); // جنزير
+          ctx.fillStyle = st.color;
+          ctx.fillRect(-s * 0.75, -s * 0.55, s * 1.5, s * 1.1); // جسم الدبابة
+          ctx.fillStyle = "#f8fafc";
+          ctx.fillRect(0, -4, s * 1.35, 8); // ماسورة المدفع
+        }
+      } else if (st.era === "sea") {
+        // زورق / غواصة / مدمرة
         ctx.fillStyle = st.color;
         ctx.beginPath();
-        ctx.moveTo(s * 0.8, 0);
-        ctx.lineTo(s * 0.1, -s * 0.75);
-        ctx.lineTo(s * 0.1, s * 0.75);
+        ctx.moveTo(s * 1.3, 0);
+        ctx.quadraticCurveTo(0, -s * 0.7, -s * 1.1, -s * 0.45);
+        ctx.lineTo(-s * 1.1, s * 0.45);
+        ctx.quadraticCurveTo(0, s * 0.7, s * 1.3, 0);
+        ctx.fill();
+        ctx.fillStyle = "#0f172a";
+        ctx.beginPath(); ctx.arc(0, 0, s * 0.3, 0, Math.PI * 2); ctx.fill();
+      } else {
+        // طائرات، مسيّرات، وتنين المستقبل
+        ctx.fillStyle = "#f8fafc";
+        ctx.beginPath();
+        ctx.moveTo(s * 0.2, 0);
+        ctx.lineTo(-s * 0.85, -s * 1.15);
+        ctx.lineTo(-s * 0.55, 0);
+        ctx.lineTo(-s * 0.85, s * 1.15);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = st.color;
+        ctx.beginPath();
+        ctx.moveTo(s * 1.4, 0);
+        ctx.lineTo(-s * 0.8, -s * 0.45);
+        ctx.lineTo(-s * 0.5, 0);
+        ctx.lineTo(-s * 0.8, s * 0.45);
         ctx.closePath();
         ctx.fill();
       }
 
-      // جسم الطائرة الرئيسي
-      ctx.fillStyle = st.color;
-      ctx.beginPath();
-      ctx.moveTo(s * 1.35, 0);
-      ctx.lineTo(-s * 0.75, -s * 0.45);
-      ctx.lineTo(-s * 0.5, 0);
-      ctx.lineTo(-s * 0.75, s * 0.45);
-      ctx.closePath();
-      ctx.fill();
-
-      // قمرة القيادة الزجاجية
-      ctx.fillStyle = "#0f172a";
-      ctx.beginPath();
-      ctx.ellipse(s * 0.25, 0, s * 0.35, s * 0.16, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // شعلة المحرك
-      ctx.fillStyle = boosting ? "#fef08a" : "#38bdf8";
-      ctx.beginPath();
-      ctx.arc(-s * 0.65, 0, s * (boosting ? 0.35 : 0.22), 0, Math.PI * 2);
-      ctx.fill();
-
       ctx.restore();
-
-      // اسم اللاعب فوق الطائرة
-      ctx.fillStyle = "#fff";
-      ctx.font = "bold 13px system-ui";
-      ctx.textAlign = "center";
-      ctx.fillText(name, x, y - s - 10);
     }
 
-    document.getElementById('play-btn').addEventListener('click', () => {
-      const val = document.getElementById('player-name').value.trim();
-      if (val) player.name = val;
-      document.getElementById('start-screen').style.display = 'none';
-      document.getElementById('hud').style.display = 'flex';
-      gameStarted = true;
-      updateHUD();
-    });
+    function drawMinimap() {
+      const mw = miniCanvas.width, mh = miniCanvas.height;
+      miniCtx.clearRect(0, 0, mw, mh);
+      const scale = mw / WORLD_SIZE, cx = mw / 2, cy = mh / 2;
+
+      miniCtx.fillStyle = "#0284c7";
+      lakes.forEach(l => {
+        miniCtx.beginPath();
+        miniCtx.ellipse(cx + l.x * scale, cy + l.y * scale, l.rx * scale, l.ry * scale, 0, 0, Math.PI * 2);
+        miniCtx.fill();
+      });
+
+      miniCtx.fillStyle = "#94a3b8";
+      mountains.forEach(m => {
+        miniCtx.beginPath();
+        miniCtx.arc(cx + m.x * scale, cy + m.y * scale, m.r * scale, 0, Math.PI * 2);
+        miniCtx.fill();
+      });
+
+      miniCtx.fillStyle = "#ef4444";
+      bots.forEach(b => {
+        if (b.hidden) return;
+        miniCtx.beginPath();
+        miniCtx.arc(cx + b.x * scale, cy + b.y * scale, 2.2, 0, Math.PI * 2);
+        miniCtx.fill();
+      });
+
+      miniCtx.fillStyle = "#4ade80";
+      miniCtx.beginPath();
+      miniCtx.arc(cx + player.x * scale, cy + player.y * scale, 3.5, 0, Math.PI * 2);
+      miniCtx.fill();
+    }
 
     function loop() {
       requestAnimationFrame(loop);
-
-      ctx.fillStyle = "#070b14";
+      ctx.fillStyle = "#09150e";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
       if (gameStarted) {
-        const st = EVOLUTION_STAGES[player.stage];
-        const spd = st.speed * (player.boosting ? 1.65 : 1.0);
+        const st = STAGES[player.stage];
+        const inWater = isInWater(player.x, player.y);
 
+        // سرعة الحركة حسب البيئة
+        let envMult = 1.0;
+        if (inWater && st.era === "land") envMult = 0.65; // الدبابة تبطئ في الماء
+        if (inWater && st.era === "sea") envMult = 1.25;  // السفن أسرع في الماء
+
+        // ميزة الغوص الشبح للغواصة والمسيّرة البرمائية
+        if (inWater && st.stealth && !player.firing) {
+          player.hidden = true;
+        } else {
+          player.hidden = false;
+        }
+
+        const spd = st.spd * envMult * (player.boosting ? 1.55 : 1.0);
         player.x += Math.cos(player.angle) * spd;
         player.y += Math.sin(player.angle) * spd;
+        player.x = Math.max(-HALF_W, Math.min(HALF_W, player.x));
+        player.y = Math.max(-HALF_W, Math.min(HALF_W, player.y));
+        resolveMountainCollision(player);
 
-        const halfW = WORLD_SIZE / 2;
-        player.x = Math.max(-halfW, Math.min(halfW, player.x));
-        player.y = Math.max(-halfW, Math.min(halfW, player.y));
+        if (player.cooldown > 0) player.cooldown--;
+        if (player.firing) shootBullet(player, true);
 
-        player.trail.push({ x: player.x, y: player.y });
-        if (player.trail.length > 14) player.trail.shift();
+        // تجديد الصحة تدريجياً
+        if (player.hp < player.maxHp) player.hp += 0.08;
 
-        // جمع مكعبات الطاقة
+        const targetZoom = 1.0 - player.stage * 0.022;
+        cameraZoom += (targetZoom - cameraZoom) * 0.05;
+
+        // جمع الطاقة
         for (let i = orbs.length - 1; i >= 0; i--) {
           const o = orbs[i];
           if (Math.hypot(player.x - o.x, player.y - o.y) < st.size + o.r) {
-            o.x = (Math.random() - 0.5) * WORLD_SIZE;
-            o.y = (Math.random() - 0.5) * WORLD_SIZE;
-            player.xp += 20;
-            player.score += 20;
+            orbs[i] = spawnOrb(i);
+            player.xp += o.val;
+            player.score += o.val;
             checkEvolution();
-            updateHUD();
           }
         }
 
-        // تحريك البوتات
+        // حركة وذكاء البوتات
         bots.forEach(b => {
-          if (Math.random() < 0.03) b.angle += (Math.random() - 0.5) * 1.2;
-          const bst = EVOLUTION_STAGES[b.stage];
-          b.x += Math.cos(b.angle) * (bst.speed * 0.85);
-          b.y += Math.sin(b.angle) * (bst.speed * 0.85);
-          if (Math.abs(b.x) > halfW - 50 || Math.abs(b.y) > halfW - 50) b.angle += Math.PI;
-          b.trail.push({ x: b.x, y: b.y });
-          if (b.trail.length > 12) b.trail.shift();
-          if (Math.random() < 0.01) b.score += 10;
+          const bst = STAGES[b.stage];
+          const bWater = isInWater(b.x, b.y);
+          b.hidden = bWater && bst.stealth && b.cooldown === 0;
+
+          const distToPlayer = Math.hypot(player.x - b.x, player.y - b.y);
+          if (!player.hidden && distToPlayer < 450) {
+            // البوت يصوب نحو اللاعب ويطلق النار
+            b.angle = Math.atan2(player.y - b.y, player.x - b.x);
+            if (b.cooldown <= 0) shootBullet(b, false);
+          } else if (Math.random() < 0.03) {
+            b.angle += (Math.random() - 0.5) * 1.2;
+          }
+
+          if (b.cooldown > 0) b.cooldown--;
+          b.x += Math.cos(b.angle) * (bst.spd * 0.8);
+          b.y += Math.sin(b.angle) * (bst.spd * 0.8);
+          if (Math.abs(b.x) > HALF_W - 60 || Math.abs(b.y) > HALF_W - 60) b.angle += Math.PI;
+          resolveMountainCollision(b);
         });
+
+        // تحديث الطلقات وحساب الضرر المتوازن
+        for (let i = bullets.length - 1; i >= 0; i--) {
+          const bul = bullets[i];
+          bul.x += bul.vx;
+          bul.y += bul.vy;
+          bul.life--;
+
+          let hit = false;
+
+          // إصابة اللاعب
+          if (bul.ownerId !== "player" && !player.hidden) {
+            if (Math.hypot(bul.x - player.x, bul.y - player.y) < st.size) {
+              const lvlDiff = player.stage - bul.stage;
+              const mult = lvlDiff >= 3 ? 0.15 : (lvlDiff >= 1 ? 0.4 : 1.0);
+              player.hp -= bul.dmg * mult;
+              spawnExplosion(bul.x, bul.y, bul.color, 5);
+              hit = true;
+
+              if (player.hp <= 0) {
+                gameStarted = false;
+                document.getElementById('hud').style.display = 'none';
+                document.getElementById('gameover-screen').style.display = 'flex';
+                document.getElementById('final-stats').innerText = `وصلت إلى المستوى ${st.lvl} (${st.name}) • النقاط: ${Math.floor(player.score)}`;
+              }
+            }
+          }
+
+          // إصابة البوتات
+          if (!hit) {
+            for (let j = bots.length - 1; j >= 0; j--) {
+              const b = bots[j];
+              if (bul.ownerId === b.id || b.hidden) continue;
+              const bst = STAGES[b.stage];
+              if (Math.hypot(bul.x - b.x, bul.y - b.y) < bst.size) {
+                // معادلة الضرر المخفف للصغير ضد الكبير
+                const lvlDiff = b.stage - bul.stage;
+                const mult = lvlDiff >= 3 ? 0.15 : (lvlDiff >= 1 ? 0.4 : 1.0);
+                b.hp -= bul.dmg * mult;
+                spawnExplosion(bul.x, bul.y, bul.color, 6);
+                hit = true;
+
+                if (b.hp <= 0) {
+                  spawnExplosion(b.x, b.y, bst.color, 25);
+                  // إسقاط كرات طاقة ذهبية ضخمة مكان البوت المدمر
+                  for (let k = 0; k < 8; k++) {
+                    orbs.push(spawnOrb(0, b.x + (Math.random() - 0.5) * 60, b.y + (Math.random() - 0.5) * 60, 60));
+                  }
+                  if (bul.ownerId === "player") {
+                    player.score += 150;
+                    player.xp += 120;
+                    checkEvolution();
+                  }
+                  bots[j] = createBot(b.id);
+                }
+                break;
+              }
+            }
+          }
+
+          if (hit || bul.life <= 0) bullets.splice(i, 1);
+        }
+
+        // تحديث جزيئات الانفجار
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          p.x += p.vx; p.y += p.vy; p.life--;
+          if (p.life <= 0) particles.splice(i, 1);
+        }
+
+        updateHUD(inWater);
       }
 
-      // إعداد الكاميرا لتتبع اللاعب
+      // الرسم
       ctx.save();
-      ctx.translate(canvas.width / 2 - player.x, canvas.height / 2 - player.y);
+      ctx.translate(canvas.width / 2, canvas.height / 2);
+      ctx.scale(cameraZoom, cameraZoom);
+      ctx.translate(-player.x, -player.y);
 
-      // رسم الشبكة الخلفية (Grid)
-      ctx.strokeStyle = "rgba(56, 189, 248, 0.12)";
-      ctx.lineWidth = 1;
-      const step = 80;
-      const halfW = WORLD_SIZE / 2;
-      for (let gx = -halfW; gx <= halfW; gx += step) {
-        ctx.beginPath(); ctx.moveTo(gx, -halfW); ctx.lineTo(gx, halfW); ctx.stroke();
-      }
-      for (let gy = -halfW; gy <= halfW; gy += step) {
-        ctx.beginPath(); ctx.moveTo(-halfW, gy); ctx.lineTo(halfW, gy); ctx.stroke();
-      }
+      drawTerrain();
 
-      // حدود الخريطة الحمراء المتوهجة
-      ctx.strokeStyle = "#ef4444";
-      ctx.lineWidth = 6;
-      ctx.strokeRect(-halfW, -halfW, WORLD_SIZE, WORLD_SIZE);
-
-      // رسم مكعبات الطاقة
       orbs.forEach(o => {
         o.pulse += 0.08;
-        const radius = o.r + Math.sin(o.pulse) * 2;
         ctx.beginPath();
-        ctx.arc(o.x, o.y, radius, 0, Math.PI * 2);
+        ctx.arc(o.x, o.y, o.r + Math.sin(o.pulse) * 1.5, 0, Math.PI * 2);
         ctx.fillStyle = o.color;
-        ctx.shadowBlur = 12;
-        ctx.shadowColor = o.color;
+        ctx.fill();
+      });
+
+      bullets.forEach(bul => {
+        ctx.beginPath();
+        ctx.arc(bul.x, bul.y, 4 + bul.stage * 0.25, 0, Math.PI * 2);
+        ctx.fillStyle = bul.color;
+        ctx.shadowBlur = 10; ctx.shadowColor = bul.color;
         ctx.fill();
         ctx.shadowBlur = 0;
       });
 
-      // رسم البوتات
-      bots.forEach(b => drawShip(b.x, b.y, b.angle, b.stage, b.name, b.trail, false));
+      bots.forEach(b => drawEntity(b, false));
+      if (gameStarted) drawEntity(player, true);
 
-      // رسم اللاعب
-      if (gameStarted) {
-        drawShip(player.x, player.y, player.angle, player.stage, player.name, player.trail, player.boosting);
-      }
+      particles.forEach(p => {
+        ctx.fillStyle = p.color;
+        ctx.globalAlpha = p.life / 40;
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = 1;
+      });
 
       ctx.restore();
 
-      // رسم عصا التحكم (Joystick) عند اللمس
-      if (joystick.active) {
-        ctx.beginPath();
-        ctx.arc(joystick.startX, joystick.startY, 45, 0, Math.PI * 2);
-        ctx.strokeStyle = "rgba(56, 189, 248, 0.5)";
-        ctx.lineWidth = 3;
-        ctx.stroke();
+      if (gameStarted) drawMinimap();
 
-        ctx.beginPath();
-        ctx.arc(joystick.currX, joystick.currY, 20, 0, Math.PI * 2);
-        ctx.fillStyle = "rgba(56, 189, 248, 0.7)";
-        ctx.fill();
+      if (joystick.active) {
+        ctx.beginPath(); ctx.arc(joystick.startX, joystick.startY, 45, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(56, 189, 248, 0.5)"; ctx.lineWidth = 3; ctx.stroke();
+        ctx.beginPath(); ctx.arc(joystick.currX, joystick.currY, 20, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(56, 189, 248, 0.7)"; ctx.fill();
       }
     }
 
