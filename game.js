@@ -12,7 +12,7 @@
     appId: "1:53229291686:web:2883131137af77a5300c67",
     measurementId: "G-7DXLZN0H7P"
   };
-  let db = null;
+    let db = null;
   try {
     if (window.firebase && !firebase.apps.length) {
       firebase.initializeApp(firebaseConfig);
@@ -52,7 +52,6 @@
     document.removeEventListener("touchstart", autoLandscape);
   }, { once: true });
 
-  // محرك الإعلانات الشامل مع إخفاء اللاعب وحمايته طوال مدة الإعلان
   function showRewardedAd(onRewardCallback) {
     player.watchingAd = true;
     syncMyPlayerData(true);
@@ -191,7 +190,6 @@
     return off;
   }
 
-  // توازن السرعة والضرر: الصغار أسرع وأرشق للمراوغة بضرر تكتيكي، والكبار أبطأ وأثقل بضرر مدمر
   const STAGES = [
     { name: "جندي مشاة", env: "land", xp: 130, hp: 110, speed: 6.4, dmg: 18, fireRate: 390, size: 30, color: "#4ade80", weapon: "rifle", img: "تنزيل.jpeg" },
     { name: "قناص محترف", env: "land", xp: 300, hp: 150, speed: 6.3, dmg: 26, fireRate: 365, size: 33, color: "#22c55e", weapon: "sniper", img: "تنزيل (1).jpeg" },
@@ -231,7 +229,6 @@
 
   const rawShark = new Image(); rawShark.src = "2.webp";
   rawShark.onload = () => { sharkBossImg = removeWhiteBackground(rawShark); };
-
   const CRATE_TYPES = [
     { id: "homing", icon: "🚀", name: "صواريخ موجهة" },
     { id: "mines", icon: "💣", name: "ألغام متفجرة" },
@@ -318,6 +315,7 @@
       }));
     }
   }
+
   let orbs = [];
   let crates = [];
   let bullets = [];
@@ -485,7 +483,6 @@
       showBanner("👻 تمويه الشبح مفعل! أصبحت مخفياً");
     }
   }
-
   function activateSpecialSkill() {
     if (!gameRunning || player.watchingAd) return;
     const now = Date.now();
@@ -558,7 +555,6 @@
     skillBtn.addEventListener("mousedown", activateSpecialSkill);
   }
 
-  // إرسال الطلقات أونلاين مع تخفيف الضغط (تجاهل الطلقات السريعة جداً إذا لم يكن هناك لاعب قريب)
   let lastBulletBroadcast = 0;
   function broadcastBullet(bObj) {
     if (!isOnline || !bulletsRef) return;
@@ -1080,7 +1076,6 @@
       }
     }
   }
-
   let joy = { active: false, id: null, sx: 0, sy: 0, dx: 0, dy: 0 };
   let aim = { active: false, id: null, sx: 0, sy: 0, dx: 0, dy: 0 };
   let keys = {};
@@ -1145,6 +1140,7 @@
       showBanner("🎯 التصويب وإطلاق النار التلقائي مفعل (25 ثانية)!");
     });
   });
+
   function startGame(keepStage = false, consumeStar = false) {
     try { enterFullscreenAndLandscape(); } catch (e) {}
     const nameInput = document.getElementById("player-name").value.trim();
