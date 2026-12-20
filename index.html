@@ -10,7 +10,6 @@
   <script src="https://gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <script src="https://gstatic.com/firebasejs/10.12.2/firebase-analytics-compat.js"></script>
-
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
     body, html { width: 100%; height: 100%; overflow: hidden; background: #0f172a; font-family: system-ui, -apple-system, sans-serif; touch-action: none; }
@@ -53,10 +52,17 @@
       border: 1.5px solid #fef08a; border-radius: 20px; padding: 3px 14px;
       color: #0f172a; font-size: 11px; font-weight: 900; box-shadow: 0 0 15px rgba(250,204,21,0.5);
     }
+    #quest-banner {
+      background: rgba(15, 23, 42, 0.92); border: 1.5px solid #a855f7;
+      border-radius: 14px; padding: 3px 12px; color: #f3e8ff; font-size: 11px; font-weight: bold;
+      display: flex; align-items: center; gap: 6px; box-shadow: 0 0 12px rgba(168,85,247,0.4);
+    }
+    #quest-progress { color: #fbbf24; font-weight: 900; }
+
     .tools-row { display: flex; gap: 6px; align-items: center; }
     .tool-btn {
-      height: 34px; padding: 0 9px; border-radius: 10px; border: 1.5px solid rgba(56, 189, 248, 0.5);
-      background: rgba(15, 23, 42, 0.9); color: #fff; font-size: 12px; font-weight: bold;
+      height: 32px; padding: 0 9px; border-radius: 10px; border: 1.5px solid rgba(56, 189, 248, 0.5);
+      background: rgba(15, 23, 42, 0.9); color: #fff; font-size: 11px; font-weight: bold;
       display: flex; align-items: center; justify-content: center; cursor: pointer;
     }
     .tool-btn:active { transform: scale(0.92); }
@@ -69,16 +75,15 @@
 
     #powerup-hud {
       display: none; background: rgba(15, 23, 42, 0.92); border: 1.5px solid #38bdf8;
-      border-radius: 20px; padding: 3px 14px; color: #38bdf8; font-size: 12px; font-weight: bold;
+      border-radius: 20px; padding: 3px 14px; color: #38bdf8; font-size: 11px; font-weight: bold;
     }
 
     #boss-hud {
       display: none; background: rgba(127, 29, 29, 0.9); border: 1.5px solid #f87171;
-      border-radius: 10px; padding: 4px 12px; color: #fff; font-size: 11px; text-align: center; min-width: 180px;
+      border-radius: 10px; padding: 4px 12px; color: #fff; font-size: 11px; text-align: center; min-width: 185px;
     }
     #boss-hp-bg { width: 100%; height: 6px; background: rgba(0,0,0,0.6); border-radius: 99px; margin-top: 3px; overflow: hidden; }
-    #boss-hp-bar { width: 100%; height: 100%; background: #ef4444; }
-
+    #boss-hp-bar { width: 100%; height: 100%; background: #ef4444; transition: width 0.15s; }
     #summon-modal {
       display: none; pointer-events: auto; position: fixed; top: 18%; left: 50%; transform: translateX(-50%);
       background: linear-gradient(135deg, #1e293b, #0f172a); border: 2.5px solid #fbbf24;
@@ -120,14 +125,34 @@
       background: rgba(15, 23, 42, 0.8); color: #e2e8f0; padding: 4px 10px;
       border-radius: 20px; font-size: 10px; border: 1px solid rgba(255,255,255,0.15);
     }
-    .right-controls { pointer-events: auto; display: flex; align-items: center; gap: 14px; }
-    #dash-btn {
-      width: 56px; height: 56px; border-radius: 50%;
-      background: radial-gradient(circle, #0284c7, #1e3a8a);
-      border: 2px solid #7dd3fc; color: #fff; font-weight: bold; font-size: 11px;
-      display: flex; align-items: center; justify-content: center; flex-direction: column;
+
+    .right-controls { pointer-events: auto; display: flex; align-items: flex-end; gap: 12px; }
+    .skill-crate-col { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+    .crate-slots { display: flex; flex-direction: column; gap: 5px; }
+    .crate-slot {
+      width: 44px; height: 44px; border-radius: 50%;
+      background: rgba(15, 23, 42, 0.85); border: 2px dashed rgba(255, 255, 255, 0.3);
+      color: #fff; font-size: 18px; display: flex; align-items: center; justify-content: center;
+      cursor: pointer; transition: transform 0.12s, border-color 0.2s; position: relative;
     }
-    #dash-btn:active { transform: scale(0.92); }
+    .crate-slot.filled {
+      border: 2px solid #fbbf24; background: radial-gradient(circle, rgba(251,191,36,0.35), rgba(15,23,42,0.95));
+      box-shadow: 0 0 12px rgba(251, 191, 36, 0.6);
+    }
+    .crate-slot:active { transform: scale(0.9); }
+
+    #skill-btn {
+      width: 60px; height: 60px; border-radius: 50%;
+      background: radial-gradient(circle, #7c3aed, #312e81);
+      border: 2.5px solid #c4b5fd; color: #fff; font-weight: bold; font-size: 10px;
+      display: flex; align-items: center; justify-content: center; flex-direction: column;
+      box-shadow: 0 0 15px rgba(139, 92, 246, 0.6); cursor: pointer; text-align: center; line-height: 1.1;
+    }
+    #skill-btn.cooldown {
+      background: rgba(30, 41, 59, 0.85); border-color: #64748b; color: #94a3b8; box-shadow: none;
+    }
+    #skill-btn:active { transform: scale(0.92); }
+
     #aim-pad {
       width: 84px; height: 84px; border-radius: 50%;
       background: radial-gradient(circle, rgba(239,68,68,0.35), rgba(153,27,27,0.75));
@@ -139,7 +164,7 @@
       position: fixed; inset: 0;
       background: radial-gradient(circle at 50% 35%, #0369a1 0%, #0f172a 85%);
       display: flex; flex-direction: column; align-items: center; justify-content: space-between;
-      z-index: 9999; padding: 14px 18px; overflow: hidden;
+      z-index: 9999; padding: 12px 18px; overflow: hidden;
     }
     #story-canvas {
       position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none;
@@ -147,37 +172,43 @@
     .start-header {
       position: relative; z-index: 2; text-align: center;
       background: rgba(15, 23, 42, 0.72); backdrop-filter: blur(6px);
-      padding: 10px 24px; border-radius: 20px; border: 1.5px solid rgba(56, 189, 248, 0.45);
+      padding: 8px 22px; border-radius: 20px; border: 1.5px solid rgba(56, 189, 248, 0.45);
       box-shadow: 0 8px 25px rgba(0,0,0,0.45);
     }
     .start-header h1 {
-      font-size: 28px; color: #fff; letter-spacing: 1px;
-      text-shadow: 0 0 18px rgba(56, 189, 248, 0.85); margin-bottom: 4px;
+      font-size: 26px; color: #fff; letter-spacing: 1px;
+      text-shadow: 0 0 18px rgba(56, 189, 248, 0.85); margin-bottom: 3px;
     }
     .story-badge {
       display: inline-block; background: rgba(251, 191, 36, 0.18); border: 1px solid #fbbf24;
-      color: #fde047; font-size: 11px; font-weight: bold; padding: 3px 12px; border-radius: 99px;
-      margin-bottom: 5px;
+      color: #fde047; font-size: 11px; font-weight: bold; padding: 2px 12px; border-radius: 99px;
+      margin-bottom: 4px;
     }
-    .sub-p { color: #e0f2fe; font-size: 12px; line-height: 1.5; max-width: 540px; }
+    .sub-p { color: #e0f2fe; font-size: 11px; line-height: 1.45; max-width: 540px; }
 
     .start-footer {
       position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 8px;
-      background: rgba(15, 23, 42, 0.82); backdrop-filter: blur(8px);
-      padding: 12px 20px; border-radius: 18px; border: 1.5px solid rgba(255,255,255,0.2);
+      background: rgba(15, 23, 42, 0.85); backdrop-filter: blur(8px);
+      padding: 10px 18px; border-radius: 18px; border: 1.5px solid rgba(255,255,255,0.2);
       box-shadow: 0 8px 30px rgba(0,0,0,0.6);
     }
+    .skin-picker { display: flex; align-items: center; gap: 8px; font-size: 11px; color: #cbd5e1; }
+    .skin-dot {
+      width: 24px; height: 24px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.4);
+      cursor: pointer; transition: transform 0.15s, border-color 0.15s;
+    }
+    .skin-dot.active { transform: scale(1.2); border-color: #fff; box-shadow: 0 0 10px #fff; }
     .start-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: center; }
     #player-name {
-      padding: 10px 14px; font-size: 15px; border-radius: 12px; border: 2px solid #38bdf8;
-      background: rgba(15, 23, 42, 0.95); color: #fff; text-align: center; outline: none; width: 175px;
+      padding: 9px 14px; font-size: 14px; border-radius: 12px; border: 2px solid #38bdf8;
+      background: rgba(15, 23, 42, 0.95); color: #fff; text-align: center; outline: none; width: 165px;
     }
     #lang-select {
-      padding: 10px 12px; font-size: 14px; border-radius: 12px; border: 2px solid #38bdf8;
+      padding: 9px 12px; font-size: 13px; border-radius: 12px; border: 2px solid #38bdf8;
       background: rgba(15, 23, 42, 0.95); color: #fff; font-weight: bold; outline: none; cursor: pointer;
     }
     .main-btn {
-      padding: 10px 24px; font-size: 15px; font-weight: bold; color: #fff; border: none; border-radius: 12px;
+      padding: 9px 22px; font-size: 14px; font-weight: bold; color: #fff; border: none; border-radius: 12px;
       background: linear-gradient(90deg, #16a34a, #22c55e); cursor: pointer;
       box-shadow: 0 4px 15px rgba(34, 197, 94, 0.5);
     }
@@ -189,8 +220,14 @@
 
     #gameover-screen {
       position: fixed; inset: 0; background: linear-gradient(180deg, #0284c7 0%, #0f172a 100%);
-      display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 9999; padding: 15px; gap: 12px;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 9999; padding: 15px; gap: 10px;
     }
+    .stats-card {
+      background: rgba(15, 23, 42, 0.85); border: 1.5px solid rgba(56, 189, 248, 0.5);
+      border-radius: 16px; padding: 12px 24px; display: grid; grid-template-columns: repeat(2, 1fr);
+      gap: 10px 24px; color: #fff; font-size: 13px; min-width: 280px; text-align: center;
+    }
+    .stat-box span { display: block; font-size: 18px; font-weight: 900; color: #fbbf24; margin-top: 2px; }
   </style>
 </head>
 <body>
@@ -215,11 +252,20 @@
       <h1>AERO EVO WORLD</h1>
       <p class="sub-p">
         ابدأ كـ <b>جندي مشاة</b>، التهم النجوم وصناديق الطاقة لتتطور إلى <b>دبابة، غواصة، مقاتلة نفاثة، وإمبراطور المجرة</b>!
-        تحدَّ اللاعبين أونلاين و<b>التنين الحارس العملاق</b> وادخل <b>ساحة الأبطال</b> لتنتزع عرش 👑 <b>ملك اللعبة</b>.
+        تحدَّ اللاعبين أونلاين والزعماء العمالقة وادخل <b>ساحة الأبطال</b> لتنتزع عرش 👑 <b>ملك اللعبة</b>.
       </p>
     </div>
 
     <div class="start-footer">
+      <div class="skin-picker">
+        <span>🎨 لون التوهج والطلقات:</span>
+        <div class="skin-dot active" data-color="#38bdf8" style="background:#38bdf8;" title="أزرق كهربائي"></div>
+        <div class="skin-dot" data-color="#ef4444" style="background:#ef4444;" title="أحمر ناري"></div>
+        <div class="skin-dot" data-color="#facc15" style="background:#facc15;" title="ذهبي ملكي"></div>
+        <div class="skin-dot" data-color="#a855f7" style="background:#a855f7;" title="بنفسجي طاقة"></div>
+        <div class="skin-dot" data-color="#22c55e" style="background:#22c55e;" title="أخضر سام"></div>
+      </div>
+
       <div class="start-row">
         <select id="lang-select" title="Choose Language / اختر اللغة">
           <option value="ar">🇪🇬 العربية</option>
@@ -233,10 +279,15 @@
       </div>
     </div>
   </div>
-
   <div id="gameover-screen" style="display:none;">
     <h1 style="color:#fca5a5;">انتهت المعركة!</h1>
     <p class="sub-p" id="final-stats">وصلت إلى المستوى 1</p>
+    <div class="stats-card">
+      <div class="stat-box">🏅 أعلى مستوى<span id="stat-max-lvl">1</span></div>
+      <div class="stat-box">⚔️ عدد القتلى<span id="stat-kills">0</span></div>
+      <div class="stat-box">🐉 الزعماء المهزومون<span id="stat-bosses">0</span></div>
+      <div class="stat-box">⏱️ وقت البقاء<span id="stat-time">0ث</span></div>
+    </div>
     <div class="start-row">
       <button id="revive-ad-btn" class="main-btn revive-btn" type="button">🎬 شاهد إعلان وكمل من مستواك</button>
       <button id="respawn-btn" class="main-btn" type="button">البدء من المستوى 1</button>
@@ -265,6 +316,10 @@
 
       <div class="center-tools">
         <div id="king-banner">👑 ملك اللعبة الحالي: جاري الاتصال...</div>
+        <div id="quest-banner">
+          <span id="quest-text">🎯 المهمة: اجمع 25 نجمة</span>
+          <span id="quest-progress">(0/25)</span>
+        </div>
         <div class="tools-row">
           <button class="tool-btn" id="zoom-in-btn">🔍+</button>
           <button class="tool-btn" id="zoom-out-btn">🔍-</button>
@@ -292,7 +347,14 @@
         <div class="hint-pill" id="status-pill">🌲 في الغابة</div>
       </div>
       <div class="right-controls">
-        <div id="dash-btn">⚡<br>اندفاع</div>
+        <div class="skill-crate-col">
+          <div class="crate-slots" id="crate-slots">
+            <div class="crate-slot" data-slot="2" title="صندوق 3"></div>
+            <div class="crate-slot" data-slot="1" title="صندوق 2"></div>
+            <div class="crate-slot" data-slot="0" title="صندوق 1"></div>
+          </div>
+          <div id="skill-btn">⚡<br>قدرة</div>
+        </div>
         <div id="aim-pad">🎯<br>صوّب</div>
       </div>
     </div>
