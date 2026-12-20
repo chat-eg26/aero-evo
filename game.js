@@ -28,9 +28,9 @@
 
   const SEA_LEVEL = 1480;
   const GROUND_BASE = 1480;
-  const WORLD_WIDTH = 14000;
+  const WORLD_WIDTH = 11000;
   const WORLD_HEIGHT = 2500;
-  const MAX_ORBS = 500;
+  const MAX_ORBS = 450;
 
   let width = window.innerWidth, height = window.innerHeight;
   function resize() {
@@ -231,9 +231,9 @@
   rawShark.onload = () => { sharkBossImg = removeWhiteBackground(rawShark); };
 
   const SAFE_ZONES = [
-    { id: "forest_cave", name: "🛡️ كهف الغابة الآمن", x: 1550, y: 1290, r: 220, maxStage: 11, color: "#4ade80" },
-    { id: "coral_grotto", name: "🛡️ مغارة الشعاب الآمنة", x: 6600, y: 1850, r: 240, maxStage: 11, color: "#38bdf8" },
-    { id: "orbital_hub", name: "🛡️ المحطة المدارية الآمنة", x: 10200, y: 580, r: 230, maxStage: 15, color: "#c084fc" }
+    { id: "forest_cave", name: "🛡️ كهف الغابة الآمن", x: 1300, y: 1290, r: 210, maxStage: 11, color: "#4ade80" },
+    { id: "coral_grotto", name: "🛡️ مغارة الشعاب الآمنة", x: 5100, y: 1850, r: 230, maxStage: 11, color: "#38bdf8" },
+    { id: "orbital_hub", name: "🛡️ المحطة المدارية الآمنة", x: 8200, y: 580, r: 220, maxStage: 15, color: "#c084fc" }
   ];
 
   function getActiveSafeZone(x, y, stage) {
@@ -303,7 +303,7 @@
   let screenShake = 0;
 
   let player = {
-    name: "البطل", x: 1800, y: 1200, vx: 0, vy: 0, angle: 0, facing: 1, grounded: false,
+    name: "البطل", x: 1500, y: 1200, vx: 0, vy: 0, angle: 0, facing: 1, grounded: false,
     stage: 0, rebirths: 0, stars: 0, rebirthReady: false, baseRevivesUsed: 0,
     xp: 0, score: 0, hp: 100, maxHp: 100, oxygen: 100,
     skinColor: "#38bdf8", watchingAd: false, wasInSafeZone: false,
@@ -345,21 +345,21 @@
   let bosses = [
     {
       id: "shark", name: "🦈 القرش العملاق",
-      x: 6200, y: 1920, homeX: 6200, homeY: 1920,
+      x: 4900, y: 1920, homeX: 4900, homeY: 1920,
       hp: 4500, maxHp: 4500, size: 115,
       alive: true, respawnAt: 0, lastShot: 0, vx: 2.2, vy: 0, dir: 1,
       crateDrops: 2, starDrops: 12
     },
     {
       id: "dragon", name: "🐉 التنين الحارس",
-      x: 12400, y: 1150, homeX: 12400, homeY: 1150,
+      x: 9800, y: 1150, homeX: 9800, homeY: 1150,
       hp: 12000, maxHp: 12000, size: 135,
       alive: true, respawnAt: 0, lastShot: 0, vx: 0, vy: 0, dir: -1,
       crateDrops: 3, starDrops: 18
     },
     {
       id: "ufo", name: "🛸 السفينة الأم الفضائية",
-      x: 8800, y: 360, homeX: 8800, homeY: 360,
+      x: 6800, y: 360, homeX: 6800, homeY: 360,
       hp: 35000, maxHp: 35000, size: 150,
       alive: true, respawnAt: 0, lastShot: 0, vx: 1.8, vy: 0, dir: 1,
       crateDrops: 5, starDrops: 25
@@ -616,22 +616,22 @@
   }
 
   function getTerrainY(x) {
-    // الغابة الخضراء في الغرب (أعلى من مستوى البحر بوضوح)
-    if (x < 3400) {
+    // الغابة الخضراء في الغرب (أعلى من مستوى البحر 1480 بوضوح)
+    if (x < 2600) {
       return 1370 + Math.sin(x * 0.0025) * 45;
     }
     // المحيط العميق في المنتصف (يبدأ الماء بالضبط عند حافة اليابسة 1480)
-    if (x < 9400) {
-      const t = Math.sin(((x - 3400) / 6000) * Math.PI);
-      return 1390 + t * 860 + Math.sin(x * 0.004) * 35;
+    if (x < 7400) {
+      const t = Math.sin(((x - 2600) / 4800) * Math.PI);
+      return 1390 + t * 840 + Math.sin(x * 0.004) * 35;
     }
     // الصحراء ثم الجبل البركاني في الشرق
-    if (x < 11400) {
+    if (x < 9000) {
       return 1380 + Math.cos(x * 0.003) * 40;
     }
-    // قمة الجبل البركاني (عند x = 12400)
-    const volcanoDist = Math.abs(x - 12400);
-    const volcanoHeight = volcanoDist < 900 ? Math.cos((volcanoDist / 900) * (Math.PI / 2)) * 340 : 0;
+    // قمة الجبل البركاني (عند x = 9800)
+    const volcanoDist = Math.abs(x - 9800);
+    const volcanoHeight = volcanoDist < 750 ? Math.cos((volcanoDist / 750) * (Math.PI / 2)) * 320 : 0;
     return 1380 - volcanoHeight + Math.sin(x * 0.005) * 25;
   }
   function spawnOrb(cx, cy, cval, forceStar = false, hasTimer = false) {
@@ -643,14 +643,14 @@
     const gy = getTerrainY(ox);
     const inSea = gy > SEA_LEVEL + 40;
     let oy, color, val, isStar = false;
-    if (ox > 11200) {
-      oy = gy - 30 - Math.random() * 650;
+    if (ox > 8800) {
+      oy = gy - 30 - Math.random() * 600;
       color = "#f43f5e"; val = 55;
     } else if (inSea && Math.random() < 0.7) {
       oy = SEA_LEVEL + 30 + Math.random() * (gy - SEA_LEVEL - 50);
       color = "#00f2fe"; val = 35;
     } else {
-      oy = Math.min(gy - 25, SEA_LEVEL - 25) - Math.random() * 850;
+      oy = Math.min(gy - 25, SEA_LEVEL - 25) - Math.random() * 820;
       const cols = ["#facc15", "#4ade80", "#c084fc"];
       color = cols[Math.floor(Math.random() * cols.length)];
       val = 24;
@@ -663,7 +663,7 @@
     const t = CRATE_TYPES[Math.floor(Math.random() * CRATE_TYPES.length)];
     const x = cx !== undefined ? cx : (300 + Math.random() * (WORLD_WIDTH - 600));
     const gy = getTerrainY(x);
-    const y = cy !== undefined ? cy : (Math.min(gy - 35, SEA_LEVEL - 35) - Math.random() * 550);
+    const y = cy !== undefined ? cy : (Math.min(gy - 35, SEA_LEVEL - 35) - Math.random() * 520);
     return { x, y, r: 18, type: t, bob: Math.random() * 6 };
   }
 
@@ -803,7 +803,7 @@
     const st = STAGES[stg];
     let bx = customX !== null ? customX : (250 + Math.random() * (WORLD_WIDTH - 500));
     const gy = getTerrainY(bx);
-    let by = customY !== null ? customY : (gy - st.size * 0.55);
+    let by = customY !== null ? customY : (gy - st.size * 0.45);
     if (customY === null && !isEliteChampion) {
       if (st.env === "sea") by = Math.max(SEA_LEVEL + 60, gy - 80);
       else if (st.env === "air" || st.env === "space") by = 220 + Math.random() * 750;
@@ -821,16 +821,16 @@
 
   function findSafeSpawn(targetStage) {
     const st = STAGES[targetStage] || STAGES[0];
-    let bestX = 1600, bestY = getTerrainY(1600) - st.size * 0.55;
+    let bestX = 1500, bestY = getTerrainY(1500) - st.size * 0.45;
     let bestScore = -999999;
 
     for (let attempt = 0; attempt < 25; attempt++) {
-      let cx = 300 + Math.random() * (WORLD_WIDTH - 1200);
-      if (st.env === "land" || st.env === "amphib") cx = 300 + Math.random() * 2800;
-      else if (st.env === "sea") cx = 4200 + Math.random() * 4400;
+      let cx = 300 + Math.random() * (WORLD_WIDTH - 1000);
+      if (st.env === "land" || st.env === "amphib") cx = 300 + Math.random() * 2100;
+      else if (st.env === "sea") cx = 3400 + Math.random() * 3200;
 
       const gy = getTerrainY(cx);
-      let cy = gy - st.size * 0.55;
+      let cy = gy - st.size * 0.45;
       if (st.env === "sea") cy = Math.max(SEA_LEVEL + 70, gy - 80);
       else if (st.env === "air" || st.env === "space") cy = 280 + Math.random() * 650;
 
@@ -866,11 +866,11 @@
 
     const onlineCount = Object.keys(arenaChallengers).filter(uid => uid !== myId).length;
     const spawnPoints = [
-      { x: 5200, y: 650 },
-      { x: 8400, y: 650 },
-      { x: 5800, y: 400 },
-      { x: 7800, y: 400 },
-      { x: 6800, y: 900 }
+      { x: 4200, y: 650 },
+      { x: 6400, y: 650 },
+      { x: 4700, y: 400 },
+      { x: 5900, y: 400 },
+      { x: 5300, y: 900 }
     ];
 
     const myPt = spawnPoints[onlineCount % spawnPoints.length];
@@ -1234,13 +1234,13 @@
     }
 
     orbs = [];
-    for (let i = 0; i < 480; i++) orbs.push(spawnOrb());
+    for (let i = 0; i < 420; i++) orbs.push(spawnOrb());
 
     crates = [];
-    for (let i = 0; i < 18; i++) crates.push(spawnCrate());
+    for (let i = 0; i < 16; i++) crates.push(spawnCrate());
 
     bots = [];
-    for (let i = 0; i < 16; i++) bots.push(spawnBot());
+    for (let i = 0; i < 15; i++) bots.push(spawnBot());
 
     const safePos = findSafeSpawn(player.stage);
     const st = STAGES[player.stage];
@@ -1356,55 +1356,79 @@
     const inWater = ent.y > SEA_LEVEL;
 
     if (Math.abs(moveX) > 0.08) {
-      const waterPenalty = (inWater && st.env === "land") ? 0.65 : 1.0;
-      ent.vx += (moveX * st.speed * waterPenalty * speedMult - ent.vx) * 0.25;
+      const waterPenalty = (inWater && st.env === "land") ? 0.62 : 1.0;
+      ent.vx += (moveX * st.speed * waterPenalty * speedMult - ent.vx) * 0.28;
       ent.facing = moveX > 0 ? 1 : -1;
     } else {
-      ent.vx *= 0.84;
+      ent.vx *= 0.82;
     }
 
     if (st.env === "land") {
-      if (inWater) {
-        ent.vy += 0.14;
-        if (moveY < -0.25) ent.vy = -4.2 * speedMult;
-        ent.vy *= 0.9;
-      } else {
-        if (moveY < -0.5 && ent.grounded && speedMult > 0) {
-          ent.vy = -10.5;
+      // الجنود والدبابات: جاذبية أرضية حقيقية ولا تطير أبداً
+      if (inChampionsArena) {
+        // في ساحة الأبطال يوجد أرضية طاقة عند y = 1350 للمشاة والدبابات
+        const arenaFloor = 1350;
+        if (moveY < -0.65 && ent.grounded && speedMult > 0) {
+          ent.vy = -11.5;
           ent.grounded = false;
         } else {
-          ent.vy += 0.55;
+          ent.vy += 0.65;
         }
+        ent.x += ent.vx;
+        ent.y += ent.vy;
+        if (ent.y + st.size * 0.45 >= arenaFloor) {
+          ent.y = arenaFloor - st.size * 0.45;
+          ent.vy = 0;
+          ent.grounded = true;
+        }
+      } else {
+        // على اليابسة أو في قاع البحر: قفزة واحدة فقط عند ملامسة الأرض
+        const jumpPower = inWater ? -8.5 : -11.2;
+        const gravity = inWater ? 0.45 : 0.68;
+        if (moveY < -0.65 && ent.grounded && speedMult > 0) {
+          ent.vy = jumpPower;
+          ent.grounded = false;
+        } else {
+          ent.vy += gravity;
+        }
+        ent.x += ent.vx;
+        ent.y += ent.vy;
       }
     } else if (st.env === "amphib") {
+      // المركبة البرمائية: تمشي على الأرض وتسبح بحرية في الماء
       if (inWater) {
         ent.vy += (moveY * st.speed * speedMult - ent.vy) * 0.25;
       } else {
-        if (moveY < -0.5 && ent.grounded && speedMult > 0) {
-          ent.vy = -10.2;
+        if (moveY < -0.65 && ent.grounded && speedMult > 0) {
+          ent.vy = -10.8;
           ent.grounded = false;
         } else {
-          ent.vy += 0.55;
+          ent.vy += 0.65;
         }
       }
+      ent.x += ent.vx;
+      ent.y += ent.vy;
     } else if (st.env === "sea") {
-      if (inWater) {
+      // الغواصات والسفن: تسبح في الماء وتسقط بالجاذبية على اليابسة
+      if (inWater || inChampionsArena) {
         ent.vy += (moveY * st.speed * speedMult - ent.vy) * 0.25;
       } else {
-        ent.vy += 0.48;
+        ent.vy += 0.55;
         if (ent.grounded && (Math.abs(moveX) > 0.2 || moveY < -0.3) && speedMult > 0) {
           ent.vy = -8.5;
           ent.vx = ent.facing * (st.speed * 1.35);
           ent.grounded = false;
         }
       }
+      ent.x += ent.vx;
+      ent.y += ent.vy;
     } else {
-      const waterSlow = inWater ? 0.65 : 1.0;
+      // الطائرات والمركبات الفضائية: طيران حر 360 درجة
+      const waterSlow = (inWater && !inChampionsArena) ? 0.6 : 1.0;
       ent.vy += (moveY * st.speed * waterSlow * speedMult - ent.vy) * 0.25;
+      ent.x += ent.vx;
+      ent.y += ent.vy;
     }
-
-    ent.x += ent.vx;
-    ent.y += ent.vy;
 
     // طرد المستويات الكبيرة خارج الملاذات الآمنة الصغيرة
     if (!inChampionsArena) {
@@ -1419,22 +1443,22 @@
           }
         }
       }
+
+      const gy = getTerrainY(ent.x);
+      const footY = ent.y + st.size * 0.45;
+      if (footY >= gy || ((st.env === "land" || st.env === "amphib") && ent.vy >= 0 && gy - footY < 18 && gy - footY > -20)) {
+        ent.y = gy - st.size * 0.45;
+        ent.vy = 0;
+        ent.grounded = true;
+      } else {
+        ent.grounded = false;
+      }
     }
 
-    const minX = inChampionsArena ? 5000 : 60;
-    const maxX = inChampionsArena ? 8800 : (WORLD_WIDTH - 60);
+    const minX = inChampionsArena ? 3800 : 60;
+    const maxX = inChampionsArena ? 6800 : (WORLD_WIDTH - 60);
     ent.x = Math.max(minX, Math.min(maxX, ent.x));
     ent.y = Math.max(80, Math.min(WORLD_HEIGHT - 60, ent.y));
-
-    const gy = getTerrainY(ent.x);
-    const footY = ent.y + st.size * 0.45;
-    if (footY >= gy || ((st.env === "land" || st.env === "amphib") && !inWater && ent.grounded && gy - footY < 16)) {
-      ent.y = gy - st.size * 0.45;
-      ent.vy = 0;
-      ent.grounded = true;
-    } else {
-      ent.grounded = false;
-    }
   }
 
   function drawGoldStar(cx, cy, spikes, outerRadius, innerRadius, color) {
@@ -1601,11 +1625,11 @@
 
         if (bs.id === "shark") {
           bs.x += bs.vx * bs.dir;
-          if (Math.abs(bs.x - bs.homeX) > 950) bs.dir *= -1;
+          if (Math.abs(bs.x - bs.homeX) > 850) bs.dir *= -1;
           bs.y = bs.homeY + Math.sin(now * 0.003) * 55;
         } else if (bs.id === "ufo") {
           bs.x += bs.vx * bs.dir;
-          if (Math.abs(bs.x - bs.homeX) > 1200) bs.dir *= -1;
+          if (Math.abs(bs.x - bs.homeX) > 1050) bs.dir *= -1;
           bs.y = bs.homeY + Math.sin(now * 0.002) * 40;
         } else {
           bs.y = bs.homeY + Math.sin(now * 0.0025) * 35;
@@ -1727,7 +1751,6 @@
         mines.splice(i, 1);
       }
     }
-
     for (let i = bullets.length - 1; i >= 0; i--) {
       const b = bullets[i];
       b.life--;
@@ -1991,7 +2014,7 @@
         saveProgress(false);
         playSfx("evo");
         showBanner(`👑 تتويج ملكي! (${player.name}) هو ملك اللعبة الآن!`, "linear-gradient(135deg, #eab308, #b45309)");
-        for (let m = 0; m < 16; m++) bots.push(spawnBot());
+        for (let m = 0; m < 15; m++) bots.push(spawnBot());
       }
     }
 
@@ -2033,9 +2056,8 @@
     const viewMargin = 1000 / camera.zoom;
 
     if (!inChampionsArena) {
-      // نجوم الفضاء في الأعلى
       ctx.fillStyle = "rgba(255, 255, 255, 0.75)";
-      for (let s = 0; s < 140; s++) {
+      for (let s = 0; s < 120; s++) {
         const sx = (s * 197) % WORLD_WIDTH;
         const sy = 90 + ((s * 83) % 620);
         if (Math.abs(sx - camera.x) < viewMargin && Math.abs(sy - camera.y) < viewMargin) {
@@ -2043,61 +2065,55 @@
         }
       }
 
-      // مياه المحيط المضبوطة عند حافة اليابسة
       const seaGrad = ctx.createLinearGradient(0, SEA_LEVEL, 0, WORLD_HEIGHT);
       seaGrad.addColorStop(0, "rgba(14, 165, 233, 0.52)");
       seaGrad.addColorStop(1, "rgba(3, 105, 161, 0.88)");
       ctx.fillStyle = seaGrad;
-      ctx.fillRect(3400, SEA_LEVEL, 6000, WORLD_HEIGHT - SEA_LEVEL + 300);
+      ctx.fillRect(2600, SEA_LEVEL, 4800, WORLD_HEIGHT - SEA_LEVEL + 300);
 
-      // أمواج سطح المحيط
       ctx.beginPath();
-      for (let wx = 3400; wx <= 9400; wx += 45) {
+      for (let wx = 2600; wx <= 7400; wx += 45) {
         const wy = SEA_LEVEL + Math.sin(wx * 0.025 + now * 0.004) * 5;
-        if (wx === 3400) ctx.moveTo(wx, wy);
+        if (wx === 2600) ctx.moveTo(wx, wy);
         else ctx.lineTo(wx, wy);
       }
       ctx.strokeStyle = "#7dd3fc";
       ctx.lineWidth = 3.5;
       ctx.stroke();
 
-      // الجبل البركاني وفوهة الحمم في الشرق (x = 12400)
-      if (Math.abs(12400 - camera.x) < viewMargin + 900) {
-        const vPeakY = getTerrainY(12400);
+      if (Math.abs(9800 - camera.x) < viewMargin + 800) {
+        const vPeakY = getTerrainY(9800);
         ctx.save();
-        const lavaGlow = ctx.createRadialGradient(12400, vPeakY, 15, 12400, vPeakY, 260);
+        const lavaGlow = ctx.createRadialGradient(9800, vPeakY, 15, 9800, vPeakY, 240);
         lavaGlow.addColorStop(0, "rgba(249, 115, 22, 0.85)");
         lavaGlow.addColorStop(1, "rgba(249, 115, 22, 0)");
         ctx.fillStyle = lavaGlow;
         ctx.beginPath();
-        ctx.arc(12400, vPeakY, 260, 0, Math.PI * 2);
+        ctx.arc(9800, vPeakY, 240, 0, Math.PI * 2);
         ctx.fill();
 
-        // فوهة البركان المتوهجة
         ctx.fillStyle = "#ea580c";
         ctx.beginPath();
-        ctx.ellipse(12400, vPeakY + 8, 95, 18, 0, 0, Math.PI * 2);
+        ctx.ellipse(9800, vPeakY + 8, 85, 16, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = "#facc15";
         ctx.beginPath();
-        ctx.ellipse(12400, vPeakY + 8, 55, 9, 0, 0, Math.PI * 2);
+        ctx.ellipse(9800, vPeakY + 8, 50, 8, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        // شرر ودخان متطاير من البركان
         for (let p = 0; p < 10; p++) {
           const cycle = ((now * 0.0012) + p * 0.1) % 1;
-          const px = 12400 + Math.sin(p * 2.1 + cycle * 4) * (40 + cycle * 90);
-          const py = vPeakY - cycle * 240;
+          const px = 9800 + Math.sin(p * 2.1 + cycle * 4) * (35 + cycle * 80);
+          const py = vPeakY - cycle * 220;
           ctx.globalAlpha = 1 - cycle;
           ctx.fillStyle = p % 2 === 0 ? "#fb923c" : "#64748b";
           ctx.beginPath();
-          ctx.arc(px, py, p % 2 === 0 ? 5 : 14 * cycle + 5, 0, Math.PI * 2);
+          ctx.arc(px, py, p % 2 === 0 ? 5 : 13 * cycle + 5, 0, Math.PI * 2);
           ctx.fill();
         }
         ctx.restore();
       }
 
-      // رسم التضاريس المتدرجة (الغابة، قاع المحيط، الصحراء، البركان)
       const startX = Math.max(0, Math.floor((camera.x - width / camera.zoom) / 40) * 40);
       const endX = Math.min(WORLD_WIDTH, Math.ceil((camera.x + width / camera.zoom) / 40) * 40);
 
@@ -2110,13 +2126,13 @@
       ctx.closePath();
 
       const terrGrad = ctx.createLinearGradient(0, 1050, 0, WORLD_HEIGHT);
-      if (camera.x < 3600) {
+      if (camera.x < 2800) {
         terrGrad.addColorStop(0, "#15803d");
         terrGrad.addColorStop(1, "#052e16");
-      } else if (camera.x < 9400) {
+      } else if (camera.x < 7400) {
         terrGrad.addColorStop(0, "#1e3a5f");
         terrGrad.addColorStop(1, "#0f172a");
-      } else if (camera.x < 11400) {
+      } else if (camera.x < 9000) {
         terrGrad.addColorStop(0, "#ca8a04");
         terrGrad.addColorStop(1, "#713f12");
       } else {
@@ -2132,13 +2148,12 @@
         if (gx === startX) ctx.moveTo(gx, gy);
         else ctx.lineTo(gx, gy);
       }
-      ctx.strokeStyle = camera.x < 3600 ? "#4ade80" : (camera.x < 9400 ? "#38bdf8" : (camera.x < 11400 ? "#facc15" : "#f97316"));
+      ctx.strokeStyle = camera.x < 2800 ? "#4ade80" : (camera.x < 7400 ? "#38bdf8" : (camera.x < 9000 ? "#facc15" : "#f97316"));
       ctx.lineWidth = 5;
       ctx.stroke();
 
-      // أشجار الغابة في الغرب
-      if (startX < 3400) {
-        for (let tx = 220; tx < 3250; tx += 260) {
+      if (startX < 2600) {
+        for (let tx = 200; tx < 2500; tx += 240) {
           if (tx < startX - 100 || tx > endX + 100) continue;
           const ty = getTerrainY(tx);
           ctx.fillStyle = "#78350f";
@@ -2151,7 +2166,6 @@
         }
       }
 
-      // رسم الملاذات الآمنة (Safe Zones)
       SAFE_ZONES.forEach(sz => {
         if (Math.abs(sz.x - camera.x) > viewMargin + sz.r) return;
         ctx.save();
@@ -2173,7 +2187,7 @@
     } else {
       ctx.strokeStyle = "#fbbf24";
       ctx.lineWidth = 10;
-      ctx.strokeRect(5000, 80, 3800, 1400);
+      ctx.strokeRect(3800, 80, 3000, 1400);
     }
 
     if (!inChampionsArena) {
@@ -2368,7 +2382,6 @@
     document.getElementById("xp-bar").style.width = `${Math.min(100, (player.xp / st.xp) * 100)}%`;
     document.getElementById("oxy-bar").style.width = `${player.oxygen}%`;
 
-    // تحديث العداد التنازلي الحي لزر الضرب التلقائي
     const autoBtn = document.getElementById("auto-ad-btn");
     if (autoBtn) {
       const autoLeft = Math.ceil((player.autoFireUntil - now) / 1000);
