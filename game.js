@@ -20,6 +20,24 @@
       db = firebase.database();
     }
   } catch (e) {}
+    const canvas = document.getElementById("gameCanvas");
+  const ctx = canvas.getContext("2d");
+  const miniCanvas = document.getElementById("minimap");
+  const miniCtx = miniCanvas.getContext("2d");
+
+  const SEA_LEVEL = 1280;
+  const GROUND_BASE = 1480;
+  const WORLD_WIDTH = 11000;
+  const MAX_ORBS = 450;
+
+  let width = window.innerWidth, height = window.innerHeight;
+  function resize() {
+    width = canvas.width = window.innerWidth;
+    height = canvas.height = window.innerHeight;
+  }
+  window.addEventListener("resize", resize);
+  resize();
+
   // محرك الإعلانات الشامل (يدعم CrazyGames / Poki / Yandex + وضع الويب)
   function showRewardedAd(onRewardCallback) {
     if (window.CrazyGames && window.CrazyGames.SDK && window.CrazyGames.SDK.ad) {
@@ -1526,5 +1544,4 @@
 
     syncMyPlayerData();
   }
-});
-
+})();
