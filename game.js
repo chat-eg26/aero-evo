@@ -52,30 +52,44 @@
     document.removeEventListener("touchstart", autoLandscape);
   }, { once: true });
 
-  // محرك الإعلانات الشامل (يدعم CrazyGames / Poki / Yandex + وضع الويب)
+  // محرك الإعلانات الشامل مع إخفاء اللاعب وحمايته طوال مدة الإعلان
   function showRewardedAd(onRewardCallback) {
+    player.watchingAd = true;
+    syncMyPlayerData(true);
+
+    const finishAd = (success) => {
+      player.watchingAd = false;
+      player.shieldUntil = Math.max(player.shieldUntil, Date.now() + 2500);
+      syncMyPlayerData(true);
+      if (success) onRewardCallback();
+    };
+
     if (window.CrazyGames && window.CrazyGames.SDK && window.CrazyGames.SDK.ad) {
       window.CrazyGames.SDK.ad.requestAd("rewarded", {
-        adFinished: () => onRewardCallback(),
-        adError: () => onRewardCallback()
+        adFinished: () => finishAd(true),
+        adError: () => finishAd(true)
       });
       return;
     }
     if (window.PokiSDK && window.PokiSDK.rewardedBreak) {
       window.PokiSDK.rewardedBreak().then((success) => {
-        if (success) onRewardCallback();
+        finishAd(Boolean(success));
       });
       return;
     }
     if (window.ysdk && window.ysdk.adv && window.ysdk.adv.showRewardedVideo) {
       window.ysdk.adv.showRewardedVideo({
-        callbacks: { onRewarded: () => onRewardCallback() }
+        callbacks: {
+          onRewarded: () => finishAd(true),
+          onClose: () => { if (player.watchingAd) finishAd(false); },
+          onError: () => finishAd(true)
+        }
       });
       return;
     }
     const overlay = document.getElementById("ad-overlay");
     const timerText = document.getElementById("ad-timer-text");
-    if (!overlay || !timerText) { onRewardCallback(); return; }
+    if (!overlay || !timerText) { finishAd(true); return; }
     overlay.style.display = "flex";
     let sec = 3;
     timerText.innerText = `ستحصل على مكافأتك خلال ${sec} ثوانٍ`;
@@ -86,7 +100,7 @@
       } else {
         clearInterval(iv);
         overlay.style.display = "none";
-        onRewardCallback();
+        finishAd(true);
       }
     }, 1000);
   }
@@ -177,27 +191,28 @@
     return off;
   }
 
+  // توازن السرعة والضرر: الصغار أسرع وأرشق للمراوغة بضرر تكتيكي، والكبار أبطأ وأثقل بضرر مدمر
   const STAGES = [
-    { name: "جندي مشاة", env: "land", xp: 130, hp: 100, speed: 4.5, dmg: 14, fireRate: 420, size: 30, color: "#4ade80", weapon: "rifle", img: "تنزيل.jpeg" },
-    { name: "قناص محترف", env: "land", xp: 300, hp: 140, speed: 4.7, dmg: 22, fireRate: 390, size: 33, color: "#22c55e", weapon: "sniper", img: "تنزيل (1).jpeg" },
-    { name: "جندي مدرع", env: "land", xp: 520, hp: 190, speed: 4.4, dmg: 28, fireRate: 350, size: 37, color: "#10b981", weapon: "heavy", img: "تنزيل (2).jpeg" },
-    { name: "دبابة خفيفة", env: "land", xp: 800, hp: 260, speed: 4.2, dmg: 38, fireRate: 450, size: 42, color: "#facc15", weapon: "cannon", img: "تنزيل (3).jpeg" },
-    { name: "دبابة قتالية ثقيلة", env: "land", xp: 1150, hp: 350, speed: 4.0, dmg: 50, fireRate: 430, size: 46, color: "#eab308", weapon: "heavy_cannon", img: "تنزيل (4).jpeg" },
-    { name: "مركبة برمائية", env: "amphib", xp: 1600, hp: 430, speed: 4.8, dmg: 58, fireRate: 380, size: 46, color: "#2dd4bf", weapon: "dual", img: "تنزيل (5).jpeg" },
-    { name: "قارب طوربيد سريع", env: "sea", xp: 2150, hp: 510, speed: 5.5, dmg: 68, fireRate: 340, size: 48, color: "#38bdf8", weapon: "torpedo", img: "تنزيل (6).jpeg" },
-    { name: "غواصة هجومية", env: "sea", xp: 2800, hp: 620, speed: 5.3, dmg: 80, fireRate: 330, size: 51, color: "#0284c7", weapon: "torpedo", img: "تنزيل (7).jpeg" },
-    { name: "غواصة نووية", env: "sea", xp: 3600, hp: 750, speed: 5.2, dmg: 95, fireRate: 310, size: 55, color: "#0369a1", weapon: "dual_torpedo", img: "تنزيل (8).jpeg" },
-    { name: "مدمرة بحرية عملاقة", env: "sea", xp: 4500, hp: 900, speed: 4.9, dmg: 112, fireRate: 290, size: 60, color: "#60a5fa", weapon: "salvo", img: "تنزيل (9).jpeg" },
-    { name: "مروحية هجومية", env: "air", xp: 5600, hp: 1020, speed: 6.2, dmg: 125, fireRate: 250, size: 54, color: "#a78bfa", weapon: "gatling", img: "تنزيل (10).jpeg" },
-    { name: "طائرة استطلاع", env: "air", xp: 6900, hp: 1160, speed: 6.8, dmg: 140, fireRate: 240, size: 56, color: "#8b5cf6", weapon: "dual", img: "تنزيل (11).jpeg" },
-    { name: "مقاتلة حربية", env: "air", xp: 8400, hp: 1320, speed: 7.3, dmg: 160, fireRate: 225, size: 59, color: "#c084fc", weapon: "missile", img: "تنزيل (12).jpeg" },
-    { name: "مقاتلة نفاثة شبح", env: "air", xp: 10200, hp: 1500, speed: 7.9, dmg: 185, fireRate: 210, size: 62, color: "#e879f9", weapon: "dual_missile", img: "تنزيل (13).jpeg" },
-    { name: "قاذفة قنابل استراتيجية", env: "air", xp: 12300, hp: 1750, speed: 7.4, dmg: 215, fireRate: 200, size: 67, color: "#f472b6", weapon: "tri_laser", img: "تنزيل (14).jpeg" },
-    { name: "مكوك فضائي مسلح", env: "space", xp: 14800, hp: 2050, speed: 8.3, dmg: 250, fireRate: 185, size: 68, color: "#fb7185", weapon: "plasma", img: "تنزيل (15).jpeg" },
-    { name: "مركبة ليزر مدارية", env: "space", xp: 17800, hp: 2400, speed: 8.7, dmg: 290, fireRate: 175, size: 71, color: "#f43f5e", weapon: "tri_laser", img: "تنزيل (16).jpeg" },
-    { name: "طراد مجري", env: "space", xp: 21500, hp: 2850, speed: 9.0, dmg: 340, fireRate: 160, size: 75, color: "#fb923c", weapon: "omega", img: "تنزيل (17).jpeg" },
-    { name: "مدمرة كواكب", env: "space", xp: 26000, hp: 3400, speed: 9.3, dmg: 400, fireRate: 150, size: 80, color: "#fbbf24", weapon: "omega", img: "تنزيل (18).jpeg" },
-    { name: "إمبراطور المجرة الأسطوري", env: "space", xp: 32000, hp: 4200, speed: 9.8, dmg: 480, fireRate: 135, size: 86, color: "#fef08a", weapon: "god_ray", img: "تنزيل (19).jpeg" }
+    { name: "جندي مشاة", env: "land", xp: 130, hp: 110, speed: 6.4, dmg: 18, fireRate: 390, size: 30, color: "#4ade80", weapon: "rifle", img: "تنزيل.jpeg" },
+    { name: "قناص محترف", env: "land", xp: 300, hp: 150, speed: 6.3, dmg: 26, fireRate: 365, size: 33, color: "#22c55e", weapon: "sniper", img: "تنزيل (1).jpeg" },
+    { name: "جندي مدرع", env: "land", xp: 520, hp: 205, speed: 6.0, dmg: 34, fireRate: 340, size: 37, color: "#10b981", weapon: "heavy", img: "تنزيل (2).jpeg" },
+    { name: "دبابة خفيفة", env: "land", xp: 800, hp: 280, speed: 5.7, dmg: 45, fireRate: 410, size: 42, color: "#facc15", weapon: "cannon", img: "تنزيل (3).jpeg" },
+    { name: "دبابة قتالية ثقيلة", env: "land", xp: 1150, hp: 375, speed: 5.3, dmg: 58, fireRate: 395, size: 46, color: "#eab308", weapon: "heavy_cannon", img: "تنزيل (4).jpeg" },
+    { name: "مركبة برمائية", env: "amphib", xp: 1600, hp: 460, speed: 5.8, dmg: 68, fireRate: 355, size: 46, color: "#2dd4bf", weapon: "dual", img: "تنزيل (5).jpeg" },
+    { name: "قارب طوربيد سريع", env: "sea", xp: 2150, hp: 550, speed: 6.1, dmg: 80, fireRate: 325, size: 48, color: "#38bdf8", weapon: "torpedo", img: "تنزيل (6).jpeg" },
+    { name: "غواصة هجومية", env: "sea", xp: 2800, hp: 660, speed: 5.7, dmg: 94, fireRate: 315, size: 51, color: "#0284c7", weapon: "torpedo", img: "تنزيل (7).jpeg" },
+    { name: "غواصة نووية", env: "sea", xp: 3600, hp: 790, speed: 5.4, dmg: 110, fireRate: 300, size: 55, color: "#0369a1", weapon: "dual_torpedo", img: "تنزيل (8).jpeg" },
+    { name: "مدمرة بحرية عملاقة", env: "sea", xp: 4500, hp: 950, speed: 5.0, dmg: 130, fireRate: 285, size: 60, color: "#60a5fa", weapon: "salvo", img: "تنزيل (9).jpeg" },
+    { name: "مروحية هجومية", env: "air", xp: 5600, hp: 1100, speed: 5.6, dmg: 148, fireRate: 255, size: 54, color: "#a78bfa", weapon: "gatling", img: "تنزيل (10).jpeg" },
+    { name: "طائرة استطلاع", env: "air", xp: 6900, hp: 1260, speed: 5.8, dmg: 168, fireRate: 245, size: 56, color: "#8b5cf6", weapon: "dual", img: "تنزيل (11).jpeg" },
+    { name: "مقاتلة حربية", env: "air", xp: 8400, hp: 1440, speed: 5.5, dmg: 192, fireRate: 235, size: 59, color: "#c084fc", weapon: "missile", img: "تنزيل (12).jpeg" },
+    { name: "مقاتلة نفاثة شبح", env: "air", xp: 10200, hp: 1650, speed: 5.3, dmg: 220, fireRate: 220, size: 62, color: "#e879f9", weapon: "dual_missile", img: "تنزيل (13).jpeg" },
+    { name: "قاذفة قنابل استراتيجية", env: "air", xp: 12300, hp: 1920, speed: 4.9, dmg: 255, fireRate: 210, size: 67, color: "#f472b6", weapon: "tri_laser", img: "تنزيل (14).jpeg" },
+    { name: "مكوك فضائي مسلح", env: "space", xp: 14800, hp: 2250, speed: 4.7, dmg: 295, fireRate: 200, size: 68, color: "#fb7185", weapon: "plasma", img: "تنزيل (15).jpeg" },
+    { name: "مركبة ليزر مدارية", env: "space", xp: 17800, hp: 2650, speed: 4.5, dmg: 340, fireRate: 190, size: 71, color: "#f43f5e", weapon: "tri_laser", img: "تنزيل (16).jpeg" },
+    { name: "طراد مجري", env: "space", xp: 21500, hp: 3150, speed: 4.3, dmg: 395, fireRate: 180, size: 75, color: "#fb923c", weapon: "omega", img: "تنزيل (17).jpeg" },
+    { name: "مدمرة كواكب", env: "space", xp: 26000, hp: 3750, speed: 4.1, dmg: 460, fireRate: 170, size: 80, color: "#fbbf24", weapon: "omega", img: "تنزيل (18).jpeg" },
+    { name: "إمبراطور المجرة الأسطوري", env: "space", xp: 32000, hp: 4600, speed: 3.9, dmg: 540, fireRate: 160, size: 86, color: "#fef08a", weapon: "god_ray", img: "تنزيل (19).jpeg" }
   ];
 
   const sprites = [];
@@ -274,9 +289,9 @@
 
   let player = {
     name: "البطل", x: 1800, y: 1200, vx: 0, vy: 0, angle: 0, facing: 1, grounded: false,
-    stage: 0, rebirths: 0, stars: 0, rebirthReady: false,
+    stage: 0, rebirths: 0, stars: 0, rebirthReady: false, baseReviveUsed: false,
     xp: 0, score: 0, hp: 100, maxHp: 100, oxygen: 100,
-    skinColor: "#38bdf8",
+    skinColor: "#38bdf8", watchingAd: false,
     lastShot: 0, skillCooldownUntil: 0,
     shieldUntil: 0, overdriveUntil: 0, magnetUntil: 0, stealthUntil: 0, autoFireUntil: 0,
     frozenUntil: 0, slowedUntil: 0,
@@ -298,6 +313,7 @@
         score: player.score,
         rebirths: player.rebirths,
         stars: player.stars,
+        baseReviveUsed: player.baseReviveUsed,
         skinColor: player.skinColor
       }));
     }
@@ -362,7 +378,7 @@
     const triggerCrate = (e) => {
       e.preventDefault();
       e.stopPropagation();
-      if (!gameRunning || !player.crateBag[idx]) return;
+      if (!gameRunning || player.watchingAd || !player.crateBag[idx]) return;
       const crateItem = player.crateBag.splice(idx, 1)[0];
       updateCrateBagUI();
       activateCratePower(crateItem);
@@ -384,7 +400,7 @@
           x: player.x, y: player.y,
           vx: Math.cos(ang) * 10, vy: Math.sin(ang) * 10,
           dmg: STAGES[player.stage].dmg * 2.4 * (1 + player.rebirths * 0.4),
-          owner: myId, isPlayer: true, isHoming: true,
+          owner: myId, ownerStage: player.stage, isPlayer: true, isHoming: true,
           color: "#fb923c", r: 9, life: 130
         };
         bullets.push(bObj);
@@ -397,7 +413,7 @@
         mines.push({
           x: player.x + i * 45, y: player.y + (Math.abs(i) * 15),
           dmg: STAGES[player.stage].dmg * 3.0 * (1 + player.rebirths * 0.4),
-          owner: myId, expiresAt: now + 35000, pulse: Math.random() * 5
+          owner: myId, ownerStage: player.stage, expiresAt: now + 35000, pulse: Math.random() * 5
         });
       }
     } else if (item.id === "freeze") {
@@ -453,7 +469,9 @@
           const pushAng = Math.atan2(b.y - player.y, b.x - player.x);
           b.x += Math.cos(pushAng) * 260;
           b.y += Math.sin(pushAng) * 260;
-          b.hp -= STAGES[player.stage].dmg * 1.8;
+          if (!(player.stage >= 14 && b.stage <= 7)) {
+            b.hp -= STAGES[player.stage].dmg * 1.8;
+          }
         }
       });
       for (let i = bullets.length - 1; i >= 0; i--) {
@@ -469,7 +487,7 @@
   }
 
   function activateSpecialSkill() {
-    if (!gameRunning) return;
+    if (!gameRunning || player.watchingAd) return;
     const now = Date.now();
     if (now < player.skillCooldownUntil) return;
     if (inChampionsArena && now < arenaPrepUntil) return;
@@ -487,7 +505,7 @@
         x: player.x, y: player.y,
         vx: Math.cos(player.angle) * 15, vy: Math.sin(player.angle) * 15,
         dmg: st.dmg * 2.8 * mult,
-        owner: myId, isPlayer: true, color: player.skinColor, r: 12, life: 85
+        owner: myId, ownerStage: player.stage, isPlayer: true, color: player.skinColor, r: 12, life: 85
       };
       bullets.push(bObj);
       broadcastBullet(bObj);
@@ -510,7 +528,7 @@
           x: player.x, y: player.y,
           vx: Math.cos(ang) * 14, vy: Math.sin(ang) * 14,
           dmg: st.dmg * 1.4 * mult,
-          owner: myId, isPlayer: true, color: player.skinColor, r: 7, life: 75
+          owner: myId, ownerStage: player.stage, isPlayer: true, color: player.skinColor, r: 7, life: 75
         };
         bullets.push(bObj);
         broadcastBullet(bObj);
@@ -525,7 +543,7 @@
           x: player.x, y: player.y,
           vx: Math.cos(ang) * 13, vy: Math.sin(ang) * 13,
           dmg: st.dmg * 1.5 * mult,
-          owner: myId, isPlayer: true, color: player.skinColor, r: 8, life: 70
+          owner: myId, ownerStage: player.stage, isPlayer: true, color: player.skinColor, r: 8, life: 70
         };
         bullets.push(bObj);
         broadcastBullet(bObj);
@@ -540,13 +558,24 @@
     skillBtn.addEventListener("mousedown", activateSpecialSkill);
   }
 
+  // إرسال الطلقات أونلاين مع تخفيف الضغط (تجاهل الطلقات السريعة جداً إذا لم يكن هناك لاعب قريب)
+  let lastBulletBroadcast = 0;
   function broadcastBullet(bObj) {
     if (!isOnline || !bulletsRef) return;
-    const bId = myId + "_" + Date.now() + "_" + Math.floor(Math.random() * 999);
+    const hasNearbyHuman = Object.values(remotePlayers).some(rp =>
+      Boolean(rp.inArena) === inChampionsArena && Math.hypot(rp.x - bObj.x, rp.y - bObj.y) < 1600
+    );
+    if (!hasNearbyHuman) return;
+    const now = Date.now();
+    if (!bObj.isHoming && now - lastBulletBroadcast < 140) return;
+    lastBulletBroadcast = now;
+
+    const bId = myId + "_" + now + "_" + Math.floor(Math.random() * 999);
     const ref = bulletsRef.child(bId);
     ref.set({
       id: bId,
       owner: myId,
+      ownerStage: bObj.ownerStage || player.stage,
       inArena: inChampionsArena,
       x: Math.round(bObj.x),
       y: Math.round(bObj.y),
@@ -556,9 +585,9 @@
       r: bObj.r || 6,
       dmg: Math.round(bObj.dmg || 15),
       isHoming: !!bObj.isHoming,
-      ts: Date.now()
+      ts: now
     });
-    setTimeout(() => { ref.remove().catch(() => {}); }, 2200);
+    setTimeout(() => { ref.remove().catch(() => {}); }, 1800);
   }
 
   function getTerrainY(x) {
@@ -635,11 +664,13 @@
   function fireSmartBullet(shooter, isPlayer) {
     const now = Date.now();
     if (inChampionsArena && now < arenaPrepUntil) return;
+    if (isPlayer && player.watchingAd) return;
     const st = STAGES[shooter.stage];
     const mult = isPlayer ? (1 + player.rebirths * 0.4) : 1;
     const dmg = st.dmg * mult;
-    const spd = 11.5 + shooter.stage * 0.25;
+    const spd = 11.5 + shooter.stage * 0.2;
     const col = isPlayer ? (player.rebirths > 0 ? "#fbbf24" : player.skinColor) : st.color;
+    const ownerIdentifier = isPlayer ? myId : shooter.id;
 
     const createOne = (angOffset, rSize = 6) => {
       const ang = shooter.angle + angOffset;
@@ -648,7 +679,8 @@
         y: shooter.y + Math.sin(ang) * (st.size * 0.7),
         vx: Math.cos(ang) * spd,
         vy: Math.sin(ang) * spd,
-        dmg, owner: isPlayer ? myId : "bot", isPlayer, color: col, r: rSize, life: 75
+        dmg, owner: ownerIdentifier, ownerStage: shooter.stage,
+        isPlayer, isBot: !isPlayer, color: col, r: rSize, life: 75
       };
       bullets.push(bObj);
       if (isPlayer) broadcastBullet(bObj);
@@ -741,12 +773,13 @@
       else if (st.env === "air" || st.env === "space") by = 220 + Math.random() * 650;
     }
     return {
+      id: "bot_" + Math.random().toString(36).substring(2, 9),
       name: isEliteChampion ? "🛡️ حارس_العرش" : BOT_NAMES[Math.floor(Math.random() * BOT_NAMES.length)],
       x: bx, y: by, vx: 0, vy: 0, angle: 0, facing: 1, grounded: false,
       stage: stg, hp: isEliteChampion ? st.hp * 1.4 : st.hp, maxHp: isEliteChampion ? st.hp * 1.4 : st.hp,
-      xp: 0, score: (stg + 1) * 180, isElite: isEliteChampion,
+      xp: 0, score: (stg + 1) * 180, stars: isEliteChampion ? 3 : 0, isElite: isEliteChampion,
       lastShot: 0, aiTimer: 0, targetAngle: 0,
-      frozenUntil: 0, slowedUntil: 0
+      frozenUntil: 0, slowedUntil: 0, shieldUntil: 0
     };
   }
 
@@ -828,13 +861,13 @@
     );
   }
 
-  function triggerRoyalSummon(challengerName) {
-    if (!globalKing.isPlayer || inChampionsArena || !gameRunning) return;
+  function triggerRoyalSummon(challengerName, challengerUid = "challenger") {
+    if (!globalKing.isPlayer || inChampionsArena || !gameRunning || player.watchingAd) return;
     const modal = document.getElementById("summon-modal");
     const sText = document.getElementById("summon-text");
     if (!modal || !sText) return;
 
-    sText.innerHTML = `المبارز البشري (${challengerName}) دخل ساحة الأبطال! هل تريد المحافظة على اللقب؟ أمامك <span id="summon-timer">15</span> ثانية:`;
+    sText.innerHTML = `المبارز (${challengerName}) دخل ساحة الأبطال! هل تريد المحافظة على اللقب؟ أمامك <span id="summon-timer">15</span> ثانية:`;
     modal.style.display = "block";
     playSfx("evo");
 
@@ -848,7 +881,7 @@
         clearInterval(summonInterval);
         modal.style.display = "none";
         if (kingRef) {
-          kingRef.set({ uid: "challenger", name: challengerName, stars: 3, defenses: 0 });
+          kingRef.set({ uid: challengerUid, name: challengerName, stars: 3, defenses: 0 });
         }
         showBanner(`👑 انتهى الوقت! توج (${challengerName}) ملكاً جديداً للعبة!`, "linear-gradient(135deg, #dc2626, #991b1b)");
       }
@@ -886,9 +919,9 @@
       player.rebirthReady = false;
       player.stars = 0;
 
-      if (player.rebirths === 1) player.stage = 13; // المستوى 14
-      else if (player.rebirths === 2) player.stage = 15; // المستوى 16
-      else player.stage = 17; // المستوى 18
+      if (player.rebirths === 1) player.stage = 13;
+      else if (player.rebirths === 2) player.stage = 15;
+      else player.stage = 17;
 
       player.xp = 0;
       const safePos = findSafeSpawn(player.stage);
@@ -931,25 +964,26 @@
       const now = Date.now();
       remotePlayers = {};
       Object.keys(data).forEach(k => {
-        if (k !== myId && now - (data[k].ts || 0) < 12000) {
+        if (k !== myId && now - (data[k].ts || 0) < 12000 && !data[k].watchingAd) {
           remotePlayers[k] = data[k];
         }
       });
     });
 
-    bulletsRef.limitToLast(25).on("child_added", snap => {
+    bulletsRef.limitToLast(20).on("child_added", snap => {
       const b = snap.val();
       if (!b || b.owner === myId || lastProcessedBulletIds.has(b.id)) return;
       if (Boolean(b.inArena) !== inChampionsArena) return;
-      if (Date.now() - (b.ts || 0) > 2500) return;
+      if (Date.now() - (b.ts || 0) > 2000) return;
       lastProcessedBulletIds.add(b.id);
-      if (lastProcessedBulletIds.size > 150) {
+      if (lastProcessedBulletIds.size > 120) {
         const first = lastProcessedBulletIds.values().next().value;
         lastProcessedBulletIds.delete(first);
       }
       bullets.push({
         x: b.x, y: b.y, vx: b.vx, vy: b.vy,
-        dmg: b.dmg, owner: b.owner, isPlayer: false, isRemotePlayer: true,
+        dmg: b.dmg, owner: b.owner, ownerStage: b.ownerStage || 0,
+        isPlayer: false, isRemotePlayer: true,
         color: b.color || "#f87171", r: b.r || 6, life: 75, isHoming: !!b.isHoming
       });
     });
@@ -959,18 +993,20 @@
     hitsRef.on("child_added", snap => {
       const hit = snap.val();
       snap.ref.remove().catch(() => {});
-      if (hit && gameRunning && player.hp > 0 && Date.now() > player.shieldUntil) {
-        player.hp -= (hit.dmg || 20);
-        screenShake = 5;
-        spawnExplosion(player.x, player.y, "#ef4444", 8);
-      }
+      if (!hit || !gameRunning || player.hp <= 0 || player.watchingAd) return;
+      if (Date.now() <= player.shieldUntil) return;
+      const attackerStage = hit.ownerStage || 0;
+      if (attackerStage >= 14 && player.stage <= 7) return;
+      player.hp -= (hit.dmg || 20);
+      screenShake = 5;
+      spawnExplosion(player.x, player.y, "#ef4444", 8);
     });
 
     const effRef = roomRef.child(`effects/${myId}`);
     effRef.onDisconnect().remove();
     effRef.on("value", snap => {
       const eff = snap.val();
-      if (!eff || Date.now() > eff.until) return;
+      if (!eff || Date.now() > eff.until || player.watchingAd) return;
       if (eff.type === "freeze") {
         player.frozenUntil = eff.until;
         showBanner("❄️ تم تجميدك بواسطة لاعب قريب!");
@@ -987,7 +1023,7 @@
           const val = snap.val();
           globalKing = {
             uid: val.uid || "bot_king",
-            name: val.name || "حارس_السماء",
+            name: val.name || "حارس_العرش",
             stars: val.stars || 3,
             defenses: val.defenses || 0,
             isPlayer: val.uid === myId
@@ -1005,7 +1041,7 @@
         if (info && now - info.ts < 15000) {
           arenaChallengers[uid] = info;
           if (uid !== myId && globalKing.isPlayer && !inChampionsArena && gameRunning) {
-            triggerRoyalSummon(info.name);
+            triggerRoyalSummon(info.name, uid);
           }
         }
       });
@@ -1016,7 +1052,7 @@
   function syncMyPlayerData(force = false) {
     if (!isOnline || !playersRef || !gameRunning) return;
     const now = Date.now();
-    if (!force && now - lastSync < 160) return;
+    if (!force && now - lastSync < 200) return;
     lastSync = now;
     playersRef.child(myId).set({
       name: player.name,
@@ -1030,13 +1066,14 @@
       maxHp: Math.round(player.maxHp),
       score: Math.round(player.score),
       skinColor: player.skinColor,
-      stealth: now < player.stealthUntil,
-      shield: now < player.shieldUntil,
+      stealth: now < player.stealthUntil || player.watchingAd,
+      shield: now < player.shieldUntil || player.watchingAd,
+      watchingAd: player.watchingAd,
       inArena: inChampionsArena,
       ts: now
     });
     if (arenaQueueRef) {
-      if (inChampionsArena) {
+      if (inChampionsArena && !player.watchingAd) {
         arenaQueueRef.child(myId).set({ name: player.name, stage: player.stage, ts: now });
       } else {
         arenaQueueRef.child(myId).remove().catch(() => {});
@@ -1102,13 +1139,13 @@
   document.getElementById("zoom-in-btn").addEventListener("click", () => { camera.manualZoom = Math.min(1.4, camera.manualZoom + 0.15); });
   document.getElementById("zoom-out-btn").addEventListener("click", () => { camera.manualZoom = Math.max(0.65, camera.manualZoom - 0.15); });
   document.getElementById("auto-ad-btn").addEventListener("click", () => {
+    if (!gameRunning || player.watchingAd) return;
     showRewardedAd(() => {
       player.autoFireUntil = Date.now() + 25000;
       showBanner("🎯 التصويب وإطلاق النار التلقائي مفعل (25 ثانية)!");
     });
   });
-
-  function startGame(keepStage = false) {
+  function startGame(keepStage = false, consumeStar = false) {
     try { enterFullscreenAndLandscape(); } catch (e) {}
     const nameInput = document.getElementById("player-name").value.trim();
     if (nameInput) player.name = nameInput;
@@ -1126,6 +1163,7 @@
       player.rebirths = 0;
       player.stars = 0;
       player.rebirthReady = false;
+      player.baseReviveUsed = false;
       player.xp = 0;
       player.score = 0;
       player.kills = 0;
@@ -1140,8 +1178,15 @@
         player.score = activeRun.score || 0;
         player.rebirths = Math.min(3, activeRun.rebirths || 0);
         player.stars = Math.min(3, activeRun.stars || 0);
+        player.baseReviveUsed = Boolean(activeRun.baseReviveUsed);
         if (activeRun.skinColor) player.skinColor = activeRun.skinColor;
         player.maxStageReached = player.stage + 1;
+      }
+    } else {
+      if (consumeStar && player.stars > 0) {
+        player.stars--;
+      } else {
+        player.baseReviveUsed = true;
       }
     }
 
@@ -1164,6 +1209,8 @@
     player.vx = 0;
     player.vy = 0;
     player.grounded = false;
+    player.watchingAd = false;
+    player.shieldUntil = Date.now() + 2500;
     player.startTime = Date.now();
     player.trail = [];
 
@@ -1188,17 +1235,30 @@
     }
   }
 
-  document.getElementById("play-btn").addEventListener("click", () => startGame(false));
+  document.getElementById("play-btn").addEventListener("click", () => startGame(false, false));
   document.getElementById("respawn-btn").addEventListener("click", () => {
     saveProgress(true);
-    startGame(false);
+    startGame(false, false);
   });
-  document.getElementById("revive-ad-btn").addEventListener("click", () => {
-    showRewardedAd(() => {
-      startGame(true);
-      showBanner("🎬 عدت للمعركة من نفس مستواك بكامل طاقتك!");
+
+  const reviveAdBtn = document.getElementById("revive-ad-btn");
+  if (reviveAdBtn) {
+    reviveAdBtn.addEventListener("click", () => {
+      const canUseBase = !player.baseReviveUsed;
+      const canUseStar = player.stars > 0;
+      if (!canUseBase && !canUseStar) return;
+
+      const willConsumeStar = !canUseBase && canUseStar;
+      showRewardedAd(() => {
+        startGame(true, willConsumeStar);
+        showBanner(
+          willConsumeStar
+            ? `🎬 استكملت المعركة باستخدام نجمة! (المتبقي: ${player.stars} ⭐)`
+            : "🎬 عدت للمعركة من نفس مستواك بكامل طاقتك!"
+        );
+      });
     });
-  });
+  }
 
   function triggerGameOver() {
     if (!gameRunning) return;
@@ -1216,8 +1276,21 @@
     document.getElementById("hud").style.display = "none";
     document.getElementById("gameover-screen").style.display = "flex";
     document.getElementById("final-stats").innerText = wasInArena
-      ? "سقطت في ساحة الأبطال! يمكنك العودة بإعلان أو البدء من المستوى 1."
+      ? "سقطت في ساحة الأبطال! يمكنك الاستكمال أو البدء من المستوى 1."
       : `النقاط النهائية: ${Math.floor(player.score)} • النجوم: ${player.stars} ⭐`;
+
+    if (reviveAdBtn) {
+      const remainingRevives = (player.baseReviveUsed ? 0 : 1) + player.stars;
+      if (remainingRevives > 0) {
+        reviveAdBtn.style.display = "inline-block";
+        reviveAdBtn.innerText = !player.baseReviveUsed
+          ? `🎬 شاهد إعلان وكمل من مستواك (${remainingRevives} محاولة)`
+          : `🎬 استكمال بإعلان مقابل نجمة ⭐ (${player.stars} متبقي)`;
+      } else {
+        reviveAdBtn.style.display = "none";
+      }
+    }
+
     const elLvl = document.getElementById("stat-max-lvl");
     const elKills = document.getElementById("stat-kills");
     const elBoss = document.getElementById("stat-bosses");
@@ -1320,7 +1393,6 @@
     ctx.stroke();
     ctx.restore();
   }
-
   let lastLbUpdate = 0;
 
   function loop() {
@@ -1329,100 +1401,107 @@
     const now = Date.now();
     const st = STAGES[player.stage];
 
-    let moveX = 0, moveY = 0;
-    if (keys["w"] || keys["arrowup"]) moveY -= 1;
-    if (keys["s"] || keys["arrowdown"]) moveY += 1;
-    if (keys["a"] || keys["arrowleft"]) moveX -= 1;
-    if (keys["d"] || keys["arrowright"]) moveX += 1;
-    if (joy.active && Math.hypot(joy.dx, joy.dy) > 8) {
-      moveX = Math.max(-1, Math.min(1, joy.dx / 45));
-      moveY = Math.max(-1, Math.min(1, joy.dy / 45));
-      if (!aim.active) player.angle = Math.atan2(joy.dy, joy.dx);
-    }
+    if (!player.watchingAd) {
+      let moveX = 0, moveY = 0;
+      if (keys["w"] || keys["arrowup"]) moveY -= 1;
+      if (keys["s"] || keys["arrowdown"]) moveY += 1;
+      if (keys["a"] || keys["arrowleft"]) moveX -= 1;
+      if (keys["d"] || keys["arrowright"]) moveX += 1;
+      if (joy.active && Math.hypot(joy.dx, joy.dy) > 8) {
+        moveX = Math.max(-1, Math.min(1, joy.dx / 45));
+        moveY = Math.max(-1, Math.min(1, joy.dy / 45));
+        if (!aim.active) player.angle = Math.atan2(joy.dy, joy.dx);
+      }
 
-    let speedMult = 1;
-    if (now < player.frozenUntil) speedMult = 0;
-    else if (now < player.slowedUntil) speedMult = 0.45;
-    else if (now < player.overdriveUntil) speedMult = 1.35;
+      let speedMult = 1;
+      if (now < player.frozenUntil) speedMult = 0;
+      else if (now < player.slowedUntil) speedMult = 0.45;
+      else if (now < player.overdriveUntil) speedMult = 1.35;
 
-    applyRealisticPhysics(player, true, moveX, moveY, speedMult);
+      applyRealisticPhysics(player, true, moveX, moveY, speedMult);
 
-    const inWater = player.y > SEA_LEVEL;
-    if (!inChampionsArena) {
-      if (inWater && (st.env === "land" || st.env === "air")) {
-        player.oxygen = Math.max(0, player.oxygen - 0.22);
-        if (player.oxygen <= 0) player.hp -= 0.4;
-      } else if (!inWater && st.env === "sea") {
-        player.oxygen = Math.max(0, player.oxygen - 0.15);
-        if (player.oxygen <= 0) player.hp -= 0.35;
+      const inWater = player.y > SEA_LEVEL;
+      if (!inChampionsArena) {
+        if (inWater && (st.env === "land" || st.env === "air")) {
+          player.oxygen = Math.max(0, player.oxygen - 0.22);
+          if (player.oxygen <= 0) player.hp -= 0.4;
+        } else if (!inWater && st.env === "sea") {
+          player.oxygen = Math.max(0, player.oxygen - 0.15);
+          if (player.oxygen <= 0) player.hp -= 0.35;
+        } else {
+          player.oxygen = Math.min(100, player.oxygen + 0.6);
+        }
       } else {
-        player.oxygen = Math.min(100, player.oxygen + 0.6);
-      }
-    } else {
-      player.oxygen = 100;
-    }
-
-    if (player.hp < player.maxHp && player.hp > 0 && player.oxygen > 0) {
-      player.hp += 0.05;
-    }
-    if (player.hp <= 0) { triggerGameOver(); return; }
-
-    if (Math.hypot(player.vx, player.vy) > 1.2) {
-      player.trail.push({ x: player.x, y: player.y, r: st.size * 0.28, alpha: 0.7 });
-      if (player.trail.length > 18) player.trail.shift();
-    }
-    player.trail.forEach(tr => { tr.alpha *= 0.91; tr.r *= 0.95; });
-
-    const fireInterval = now < player.overdriveUntil ? st.fireRate * 0.6 : st.fireRate;
-    if ((aim.active || keys["j"] || now < player.autoFireUntil) && now > player.frozenUntil && now - player.lastShot > fireInterval) {
-      if (now < player.autoFireUntil) {
-        let nearest = null, minD = 750;
-        bots.forEach(b => { const d = Math.hypot(b.x - player.x, b.y - player.y); if (d < minD) { minD = d; nearest = b; } });
-        Object.values(remotePlayers).forEach(rp => {
-          if (Boolean(rp.inArena) !== inChampionsArena || rp.stealth) return;
-          const d = Math.hypot(rp.x - player.x, rp.y - player.y);
-          if (d < minD) { minD = d; nearest = rp; }
-        });
-        if (!inChampionsArena) {
-          bosses.forEach(bs => { if (bs.alive) { const d = Math.hypot(bs.x - player.x, bs.y - player.y); if (d < minD) { minD = d; nearest = bs; } } });
-        }
-        if (nearest) player.angle = Math.atan2(nearest.y - player.y, nearest.x - player.x);
-      }
-      player.lastShot = now;
-      fireSmartBullet(player, true);
-    }
-
-    if (!inChampionsArena) {
-      const magnetR = now < player.magnetUntil ? 500 : (player.stage <= 4 ? 32 : 12);
-      for (let i = orbs.length - 1; i >= 0; i--) {
-        const o = orbs[i];
-        if (o.expiresAt && now > o.expiresAt) { orbs.splice(i, 1); continue; }
-        const d = Math.hypot(player.x - o.x, player.y - o.y);
-        if (now < player.magnetUntil && d < 500 && d > 10) {
-          o.x += ((player.x - o.x) / d) * 11;
-          o.y += ((player.y - o.y) / d) * 11;
-        }
-        if (d < st.size + o.r + (now < player.magnetUntil ? 15 : magnetR)) {
-          if (o.expiresAt || orbs.length > MAX_ORBS) orbs.splice(i, 1);
-          else orbs[i] = spawnOrb();
-          player.xp += o.val;
-          player.score += o.val;
-          playSfx("orb");
-          advanceQuest("orbs", 1);
-          checkEvolution();
-        }
+        player.oxygen = 100;
       }
 
-      for (let i = crates.length - 1; i >= 0; i--) {
-        const c = crates[i];
-        if (Math.hypot(player.x - c.x, player.y - c.y) < st.size + c.r + 10) {
-          if (player.crateBag.length < 3) {
-            player.crateBag.push(c.type);
-            updateCrateBagUI();
+      if (player.hp < player.maxHp && player.hp > 0 && player.oxygen > 0) {
+        player.hp += 0.05;
+      }
+      if (player.hp <= 0) { triggerGameOver(); return; }
+
+      if (Math.hypot(player.vx, player.vy) > 1.2) {
+        player.trail.push({ x: player.x, y: player.y, r: st.size * 0.28, alpha: 0.7 });
+        if (player.trail.length > 18) player.trail.shift();
+      }
+      player.trail.forEach(tr => { tr.alpha *= 0.91; tr.r *= 0.95; });
+
+      const fireInterval = now < player.overdriveUntil ? st.fireRate * 0.6 : st.fireRate;
+      if ((aim.active || keys["j"] || now < player.autoFireUntil) && now > player.frozenUntil && now - player.lastShot > fireInterval) {
+        if (now < player.autoFireUntil) {
+          let nearest = null, minD = 750;
+          bots.forEach(b => {
+            if (player.stage >= 14 && b.stage <= 7) return;
+            const d = Math.hypot(b.x - player.x, b.y - player.y);
+            if (d < minD) { minD = d; nearest = b; }
+          });
+          Object.values(remotePlayers).forEach(rp => {
+            if (Boolean(rp.inArena) !== inChampionsArena || rp.stealth || rp.watchingAd) return;
+            if (player.stage >= 14 && rp.stage <= 7) return;
+            const d = Math.hypot(rp.x - player.x, rp.y - player.y);
+            if (d < minD) { minD = d; nearest = rp; }
+          });
+          if (!inChampionsArena) {
+            bosses.forEach(bs => { if (bs.alive) { const d = Math.hypot(bs.x - player.x, bs.y - player.y); if (d < minD) { minD = d; nearest = bs; } } });
+          }
+          if (nearest) player.angle = Math.atan2(nearest.y - player.y, nearest.x - player.x);
+        }
+        player.lastShot = now;
+        fireSmartBullet(player, true);
+      }
+
+      if (!inChampionsArena) {
+        const magnetR = now < player.magnetUntil ? 500 : (player.stage <= 4 ? 32 : 12);
+        for (let i = orbs.length - 1; i >= 0; i--) {
+          const o = orbs[i];
+          if (o.expiresAt && now > o.expiresAt) { orbs.splice(i, 1); continue; }
+          const d = Math.hypot(player.x - o.x, player.y - o.y);
+          if (now < player.magnetUntil && d < 500 && d > 10) {
+            o.x += ((player.x - o.x) / d) * 11;
+            o.y += ((player.y - o.y) / d) * 11;
+          }
+          if (d < st.size + o.r + (now < player.magnetUntil ? 15 : magnetR)) {
+            if (o.expiresAt || orbs.length > MAX_ORBS) orbs.splice(i, 1);
+            else orbs[i] = spawnOrb();
+            player.xp += o.val;
+            player.score += o.val;
             playSfx("orb");
-            showBanner(`📦 حصلت على: ${c.type.icon} ${c.type.name}`);
-            advanceQuest("crates", 1);
-            crates[i] = spawnCrate();
+            advanceQuest("orbs", 1);
+            checkEvolution();
+          }
+        }
+
+        for (let i = crates.length - 1; i >= 0; i--) {
+          const c = crates[i];
+          if (Math.hypot(player.x - c.x, player.y - c.y) < st.size + c.r + 10) {
+            if (player.crateBag.length < 3) {
+              player.crateBag.push(c.type);
+              updateCrateBagUI();
+              playSfx("orb");
+              showBanner(`📦 حصلت على: ${c.type.icon} ${c.type.name}`);
+              advanceQuest("crates", 1);
+              crates[i] = spawnCrate();
+            }
           }
         }
       }
@@ -1454,27 +1533,37 @@
         }
 
         const distToPlayer = Math.hypot(player.x - bs.x, player.y - bs.y);
-        if (distToPlayer < 1100) activeBoss = bs;
+        if (!player.watchingAd && distToPlayer < 1100) activeBoss = bs;
 
-        if (distToPlayer < 950 && now > player.stealthUntil) {
+        let bossTarget = null, minBT = 950;
+        if (!player.watchingAd && now > player.stealthUntil && distToPlayer < minBT) {
+          minBT = distToPlayer;
+          bossTarget = player;
+        }
+        bots.forEach(b => {
+          const db = Math.hypot(b.x - bs.x, b.y - bs.y);
+          if (db < minBT) { minBT = db; bossTarget = b; }
+        });
+
+        if (bossTarget) {
           if (bs.id === "shark" && now - bs.lastShot > 1700) {
             bs.lastShot = now;
-            const ang = Math.atan2(player.y - bs.y, player.x - bs.x);
+            const ang = Math.atan2(bossTarget.y - bs.y, bossTarget.x - bs.x);
             for (let k = -1; k <= 1; k++) {
               bullets.push({
                 x: bs.x, y: bs.y,
                 vx: Math.cos(ang + k * 0.18) * 9, vy: Math.sin(ang + k * 0.18) * 9,
-                dmg: 45, isPlayer: false, color: "#00f2fe", r: 9, life: 95
+                dmg: 45, owner: "boss", isPlayer: false, isBoss: true, color: "#00f2fe", r: 9, life: 95
               });
             }
           } else if (bs.id === "dragon" && now - bs.lastShot > 1450) {
             bs.lastShot = now;
-            const ang = Math.atan2(player.y - bs.y, player.x - bs.x);
+            const ang = Math.atan2(bossTarget.y - bs.y, bossTarget.x - bs.x);
             for (let k = -2; k <= 2; k++) {
               bullets.push({
                 x: bs.x, y: bs.y,
                 vx: Math.cos(ang + k * 0.22) * 10, vy: Math.sin(ang + k * 0.22) * 10,
-                dmg: 85, isPlayer: false, color: "#f97316", r: 11, life: 100
+                dmg: 85, owner: "boss", isPlayer: false, isBoss: true, color: "#f97316", r: 11, life: 100
               });
             }
           } else if (bs.id === "ufo" && now - bs.lastShot > 1300) {
@@ -1485,7 +1574,7 @@
               bullets.push({
                 x: bs.x, y: bs.y,
                 vx: Math.cos(ang) * 10.5, vy: Math.sin(ang) * 10.5,
-                dmg: 140, isPlayer: false, color: "#e879f9", r: 12, life: 110
+                dmg: 140, owner: "boss", isPlayer: false, isBoss: true, color: "#e879f9", r: 12, life: 110
               });
             }
           }
@@ -1494,14 +1583,16 @@
         if (bs.hp <= 0) {
           bs.alive = false;
           bs.respawnAt = now + 45000;
-          player.bossesDefeated++;
-          player.score += bs.maxHp * 0.5;
-          player.xp += bs.maxHp * 0.35;
+          if (bs.lastHitBy === myId) {
+            player.bossesDefeated++;
+            player.score += bs.maxHp * 0.5;
+            player.xp += bs.maxHp * 0.35;
+            showBanner(`🏆 هزمت ${bs.name}! سقطت غنائم وصناديق أسلحة!`);
+            checkEvolution();
+          }
           playSfx("boom");
           screenShake = 14;
           spawnExplosion(bs.x, bs.y, "#fbbf24", 45);
-          showBanner(`🏆 هزمت ${bs.name}! سقطت غنائم وصناديق أسلحة!`);
-          checkEvolution();
 
           for (let c = 0; c < bs.crateDrops; c++) {
             crates.push(spawnCrate(bs.x + (Math.random() - 0.5) * 180, bs.y - 30));
@@ -1533,7 +1624,7 @@
       let detonated = false;
       bots.forEach(b => {
         if (!detonated && Math.hypot(b.x - m.x, b.y - m.y) < 65) {
-          b.hp -= m.dmg;
+          if (!((m.ownerStage || 0) >= 14 && b.stage <= 7)) b.hp -= m.dmg;
           const pushAng = Math.atan2(b.y - m.y, b.x - m.x);
           b.x += Math.cos(pushAng) * 180;
           b.y += Math.sin(pushAng) * 180;
@@ -1544,6 +1635,7 @@
         bosses.forEach(bs => {
           if (!detonated && bs.alive && Math.hypot(bs.x - m.x, bs.y - m.y) < bs.size * 0.7) {
             bs.hp -= m.dmg;
+            bs.lastHitBy = m.owner;
             detonated = true;
           }
         });
@@ -1564,6 +1656,7 @@
       if (b.isHoming && b.isPlayer) {
         let target = null, minD = 750;
         bots.forEach(bot => {
+          if (player.stage >= 14 && bot.stage <= 7) return;
           const d = Math.hypot(bot.x - b.x, bot.y - b.y);
           if (d < minD) { minD = d; target = bot; }
         });
@@ -1588,77 +1681,141 @@
       b.x += b.vx;
       b.y += b.vy;
 
-      if (b.isPlayer) {
-        let hit = false;
-        bots.forEach(bot => {
+      let hit = false;
+      const shooterStage = b.ownerStage || 0;
+
+      if (!b.isPlayer && !player.watchingAd && Math.hypot(player.x - b.x, player.y - b.y) < st.size * 0.55 + b.r) {
+        const protectedNewbie = !b.isBoss && shooterStage >= 14 && player.stage <= 7;
+        if (!protectedNewbie && now > player.shieldUntil && !(inChampionsArena && now < arenaPrepUntil)) {
+          player.hp -= b.dmg;
+          screenShake = 5;
+        }
+        spawnExplosion(b.x, b.y, b.color, 8);
+        hit = true;
+      }
+
+      if (!hit) {
+        for (let j = 0; j < bots.length; j++) {
+          const bot = bots[j];
+          if (b.owner === bot.id) continue;
           const bst = STAGES[bot.stage];
-          if (!hit && Math.hypot(bot.x - b.x, bot.y - b.y) < bst.size * 0.6 + b.r) {
-            bot.hp -= b.dmg;
+          if (Math.hypot(bot.x - b.x, bot.y - b.y) < bst.size * 0.6 + b.r) {
+            const protectedNewbie = !b.isBoss && shooterStage >= 14 && bot.stage <= 7;
+            if (!protectedNewbie) {
+              bot.hp -= b.dmg;
+              bot.lastHitBy = b.owner;
+            }
+            spawnExplosion(b.x, b.y, b.color, b.isHoming ? 18 : 7);
+            hit = true;
+            break;
+          }
+        }
+      }
+
+      if (!hit && !inChampionsArena && !b.isBoss) {
+        bosses.forEach(bs => {
+          if (!hit && bs.alive && Math.hypot(bs.x - b.x, bs.y - b.y) < bs.size * 0.65 + b.r) {
+            bs.hp -= b.dmg;
+            bs.lastHitBy = b.owner;
+            if (b.isPlayer) advanceQuest("boss_hit", 1);
+            spawnExplosion(b.x, b.y, b.color, 7);
             hit = true;
           }
         });
-        if (!inChampionsArena) {
-          bosses.forEach(bs => {
-            if (!hit && bs.alive && Math.hypot(bs.x - b.x, bs.y - b.y) < bs.size * 0.65 + b.r) {
-              bs.hp -= b.dmg;
-              advanceQuest("boss_hit", 1);
-              hit = true;
-            }
-          });
-        }
-        if (!hit && isOnline && roomRef) {
-          Object.keys(remotePlayers).forEach(pid => {
-            const rp = remotePlayers[pid];
-            if (Boolean(rp.inArena) !== inChampionsArena) return;
-            if (!rp.shield && Math.hypot(rp.x - b.x, rp.y - b.y) < 42 + b.r) {
-              roomRef.child(`hits/${pid}`).push({ dmg: Math.round(b.dmg), from: myId });
-              player.score += 35;
-              hit = true;
-            }
-          });
-        }
-        if (hit) {
-          spawnExplosion(b.x, b.y, b.color, b.isHoming ? 18 : 7);
-          bullets.splice(i, 1);
-        }
-      } else {
-        if (Math.hypot(player.x - b.x, player.y - b.y) < st.size * 0.55 + b.r) {
-          if (now > player.shieldUntil && !(inChampionsArena && now < arenaPrepUntil)) {
-            player.hp -= b.dmg;
-            screenShake = 5;
-          }
-          spawnExplosion(b.x, b.y, b.color, 8);
-          bullets.splice(i, 1);
-        }
       }
+
+      if (!hit && b.isPlayer && isOnline && roomRef) {
+        Object.keys(remotePlayers).forEach(pid => {
+          const rp = remotePlayers[pid];
+          if (Boolean(rp.inArena) !== inChampionsArena || rp.watchingAd) return;
+          if (player.stage >= 14 && rp.stage <= 7) return;
+          if (!rp.shield && Math.hypot(rp.x - b.x, rp.y - b.y) < 42 + b.r) {
+            roomRef.child(`hits/${pid}`).push({ dmg: Math.round(b.dmg), from: myId, ownerStage: player.stage });
+            const isReverseKill = player.stage < (rp.stage || 0);
+            player.score += isReverseKill ? 70 : 35;
+            if ((rp.hp || 100) - b.dmg <= 0 && isReverseKill) {
+              player.xp += 350;
+              showBanner("🔥 صيد عكسي! مكافأة خبرة مضاعفة ×2 XP!");
+              checkEvolution();
+            }
+            spawnExplosion(b.x, b.y, b.color, 8);
+            hit = true;
+          }
+        });
+      }
+
+      if (hit) bullets.splice(i, 1);
     }
 
     for (let i = bots.length - 1; i >= 0; i--) {
       const b = bots[i];
       const bst = STAGES[b.stage];
       b.aiTimer--;
-      if (b.aiTimer <= 0) {
-        b.aiTimer = 45 + Math.floor(Math.random() * 50);
-        const distP = Math.hypot(player.x - b.x, player.y - b.y);
-        const detectR = inChampionsArena ? 2400 : 650;
-        if (distP < detectR && now > player.stealthUntil) {
-          b.targetAngle = Math.atan2(player.y - b.y, player.x - b.x);
-        } else {
-          b.targetAngle = Math.random() * Math.PI * 2;
+
+      let nearestTarget = null;
+      let minTargetDist = inChampionsArena ? 2400 : 750;
+
+      if (!player.watchingAd && now > player.stealthUntil && !(b.stage >= 14 && player.stage <= 7)) {
+        const dp = Math.hypot(player.x - b.x, player.y - b.y);
+        if (dp < minTargetDist) { minTargetDist = dp; nearestTarget = player; }
+      }
+      for (let j = 0; j < bots.length; j++) {
+        if (i === j) continue;
+        const other = bots[j];
+        if (b.stage >= 14 && other.stage <= 7) continue;
+        const db = Math.hypot(other.x - b.x, other.y - b.y);
+        if (db < minTargetDist) { minTargetDist = db; nearestTarget = other; }
+      }
+      if (!inChampionsArena && b.stage >= 7) {
+        bosses.forEach(bs => {
+          if (!bs.alive) return;
+          const dbs = Math.hypot(bs.x - b.x, bs.y - b.y);
+          if (dbs < minTargetDist) { minTargetDist = dbs; nearestTarget = bs; }
+        });
+      }
+
+      if (!inChampionsArena) {
+        for (let k = orbs.length - 1; k >= 0; k--) {
+          const o = orbs[k];
+          if (Math.hypot(o.x - b.x, o.y - b.y) < bst.size + o.r + 12) {
+            if (o.expiresAt || orbs.length > MAX_ORBS) orbs.splice(k, 1);
+            else orbs[k] = spawnOrb();
+            b.xp += o.val * 0.85;
+            b.score += o.val;
+            while (b.stage < STAGES.length - 1 && b.xp >= STAGES[b.stage].xp) {
+              b.xp -= STAGES[b.stage].xp;
+              b.stage++;
+              b.maxHp = STAGES[b.stage].hp;
+              b.hp = b.maxHp;
+            }
+          }
+        }
+        for (let c = crates.length - 1; c >= 0; c--) {
+          const cr = crates[c];
+          if (Math.hypot(cr.x - b.x, cr.y - b.y) < bst.size + cr.r + 8) {
+            b.hp = Math.min(b.maxHp, b.hp + b.maxHp * 0.25);
+            b.xp += 120;
+            crates[c] = spawnCrate();
+          }
         }
       }
 
-      let bSpdMult = 0.7;
+      if (nearestTarget) {
+        b.targetAngle = Math.atan2(nearestTarget.y - b.y, nearestTarget.x - b.x);
+      } else if (b.aiTimer <= 0) {
+        b.aiTimer = 45 + Math.floor(Math.random() * 50);
+        b.targetAngle = Math.random() * Math.PI * 2;
+      }
+
+      let bSpdMult = 0.72;
       if (now < b.frozenUntil) bSpdMult = 0;
       else if (now < b.slowedUntil) bSpdMult = 0.35;
 
       b.angle = b.targetAngle;
-      const bMoveX = Math.cos(b.angle);
-      const bMoveY = Math.sin(b.angle);
-      applyRealisticPhysics(b, false, bMoveX, bMoveY, bSpdMult);
+      applyRealisticPhysics(b, false, Math.cos(b.angle), Math.sin(b.angle), bSpdMult);
 
-      const shootR = inChampionsArena ? 1100 : 580;
-      if (Math.hypot(player.x - b.x, player.y - b.y) < shootR && now > player.stealthUntil && now > b.frozenUntil && now - b.lastShot > bst.fireRate * 1.55) {
+      const shootR = inChampionsArena ? 1100 : 620;
+      if (nearestTarget && minTargetDist < shootR && now > b.frozenUntil && now - b.lastShot > bst.fireRate * 1.45) {
         b.lastShot = now;
         fireSmartBullet(b, false);
       }
@@ -1666,21 +1823,46 @@
       if (b.hp <= 0) {
         playSfx("boom");
         spawnExplosion(b.x, b.y, bst.color, 25);
-        player.kills++;
-        player.score += (b.stage + 1) * 140;
-        player.xp += (b.stage + 1) * 85;
-        advanceQuest("kills", 1);
 
-        if (player.stage === 19 && !inChampionsArena) {
-          player.stars = Math.min(3, player.stars + 1);
-          showBanner(`⭐ حصلت على نجمة أبطال (${player.stars}/3)!`);
-          if (player.stars >= 3 && !globalKing.isPlayer) {
-            enterChampionsArena(false);
-            break;
+        if (b.lastHitBy === myId) {
+          const isReverseKill = player.stage < b.stage;
+          const xpMult = isReverseKill ? 2 : 1;
+          player.kills++;
+          player.score += (b.stage + 1) * 140 * xpMult;
+          player.xp += (b.stage + 1) * 85 * xpMult;
+          advanceQuest("kills", 1);
+
+          if (isReverseKill) {
+            showBanner(`🔥 صيد عكسي! قتلت مستوى ${b.stage + 1} ونلت ×2 XP!`, "linear-gradient(135deg, #ea580c, #dc2626)");
+          }
+
+          if (player.stage === 19 && !inChampionsArena) {
+            player.stars = Math.min(3, player.stars + 1);
+            showBanner(`⭐ حصلت على نجمة أبطال (${player.stars}/3)!`);
+            if (player.stars >= 3 && !globalKing.isPlayer) {
+              enterChampionsArena(false);
+              break;
+            }
+          }
+          checkEvolution();
+        } else if (b.lastHitBy) {
+          const killerBot = bots.find(kb => kb.id === b.lastHitBy);
+          if (killerBot) {
+            killerBot.score += (b.stage + 1) * 140;
+            killerBot.xp += (b.stage + 1) * 90;
+            if (killerBot.stage === 19) {
+              killerBot.stars = Math.min(3, (killerBot.stars || 0) + 1);
+              if (killerBot.stars >= 3 && !inChampionsArena) {
+                killerBot.stars = 0;
+                if (globalKing.isPlayer) {
+                  triggerRoyalSummon(killerBot.name, killerBot.id);
+                } else if (kingRef) {
+                  kingRef.set({ uid: killerBot.id, name: killerBot.name, stars: 3, defenses: 1 });
+                }
+              }
+            }
           }
         }
-
-        checkEvolution();
 
         if (!inChampionsArena && orbs.length < MAX_ORBS) {
           const dropCount = Math.min(5, MAX_ORBS - orbs.length);
@@ -1697,7 +1879,7 @@
     }
 
     if (inChampionsArena && now > arenaPrepUntil) {
-      const onlineInArena = Object.values(remotePlayers).filter(rp => rp.inArena && rp.hp > 0).length;
+      const onlineInArena = Object.values(remotePlayers).filter(rp => rp.inArena && rp.hp > 0 && !rp.watchingAd).length;
       if (bots.length === 0 && onlineInArena === 0) {
         inChampionsArena = false;
         player.stars = 0;
@@ -1861,11 +2043,12 @@
     }
 
     function drawEntity(ent, isMe = false, isRemote = false) {
+      if (isMe && player.watchingAd) return;
+      if (!isMe && (ent.stealth || ent.watchingAd)) return;
       const est = STAGES[ent.stage] || STAGES[0];
       const sp = sprites[ent.stage];
       ctx.save();
       if (isMe && now < player.stealthUntil) ctx.globalAlpha = 0.35;
-      if (!isMe && ent.stealth) { ctx.restore(); return; }
 
       const isKing = (isMe && globalKing.isPlayer) || (isRemote && ent.uid === globalKing.uid);
       const auraColor = isKing ? "#fbbf24" : (isMe ? player.skinColor : (ent.skinColor || est.color));
@@ -1902,7 +2085,7 @@
       ctx.fillStyle = isKing || (ent.rebirths || 0) > 0 ? "#fbbf24" : (isMe ? "#fef08a" : "#fff");
       ctx.font = "bold 11px system-ui";
       ctx.textAlign = "center";
-      ctx.fillText(`${prefix}${ent.name}${starTxt}`, ent.x, ent.y - est.size * 0.85);
+      ctx.fillText(`${prefix}[${ent.stage + 1}] ${ent.name}${starTxt}`, ent.x, ent.y - est.size * 0.85);
     }
 
     bots.forEach(b => {
@@ -1914,17 +2097,18 @@
       }
     });
 
-    player.trail.forEach(tr => {
-      ctx.save();
-      ctx.globalAlpha = tr.alpha;
-      ctx.fillStyle = player.skinColor;
-      ctx.beginPath();
-      ctx.arc(tr.x, tr.y, tr.r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    });
-
-    drawEntity(player, true, false);
+    if (!player.watchingAd) {
+      player.trail.forEach(tr => {
+        ctx.save();
+        ctx.globalAlpha = tr.alpha;
+        ctx.fillStyle = player.skinColor;
+        ctx.beginPath();
+        ctx.arc(tr.x, tr.y, tr.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      });
+      drawEntity(player, true, false);
+    }
 
     bullets.forEach(b => {
       ctx.save();
@@ -1974,7 +2158,7 @@
       lastLbUpdate = now;
       const allList = [
         { name: player.name, score: player.score, isMe: true, gold: player.rebirths > 0 || globalKing.isPlayer, stars: player.stars },
-        ...bots.map(b => ({ name: b.name, score: b.score, gold: false, stars: 0 })),
+        ...bots.map(b => ({ name: b.name, score: b.score, gold: false, stars: b.stars || 0 })),
         ...Object.entries(remotePlayers).map(([uid, r]) => ({ name: "🌐 " + r.name, score: r.score || 0, gold: uid === globalKing.uid, stars: r.stars || 0 }))
       ];
       allList.sort((a, b) => b.score - a.score);
@@ -1997,20 +2181,22 @@
       });
     }
     Object.values(remotePlayers).forEach(rp => {
-      if (Boolean(rp.inArena) === inChampionsArena) {
+      if (Boolean(rp.inArena) === inChampionsArena && !rp.watchingAd) {
         miniCtx.fillStyle = "#38bdf8";
         miniCtx.beginPath();
         miniCtx.arc((rp.x / WORLD_WIDTH) * 120, (rp.y / 2200) * 46, 2.2, 0, Math.PI * 2);
         miniCtx.fill();
       }
     });
-    miniCtx.fillStyle = "#facc15";
-    miniCtx.beginPath();
-    miniCtx.arc((player.x / WORLD_WIDTH) * 120, (player.y / 2200) * 46, 3, 0, Math.PI * 2);
-    miniCtx.fill();
+    if (!player.watchingAd) {
+      miniCtx.fillStyle = "#facc15";
+      miniCtx.beginPath();
+      miniCtx.arc((player.x / WORLD_WIDTH) * 120, (player.y / 2200) * 46, 3, 0, Math.PI * 2);
+      miniCtx.fill();
+    }
 
     syncMyPlayerData(false);
   }
 
-  setInterval(() => { if (gameRunning) saveProgress(false); }, 3000);
+  setInterval(() => { if (gameRunning && !player.watchingAd) saveProgress(false); }, 3000);
 })();
