@@ -1208,4 +1208,323 @@
         }
       }
     }
+    // تحديث حركة وهجمات البوتات
+    for (let i = bots.length - 1; i >= 0; i--) {
+      const b = bots[i];
+      const bst = STAGES[b.stage];
+      b.aiTimer--;
+      if (b.aiTimer <= 0) {
+        b.aiTimer = 45 + Math.floor(Math.random() * 50);
+        const distP = Math.hypot(player.x - b.x, player.y - b.y);
+        if (distP < 650 && now > player.stealthUntil) {
+          b.targetAngle = Math.atan2(player.y - b.y, player.x - b.x);
+        } else {
+          b.targetAngle = Math.random() * Math.PI * 2;
+        }
+      }
+
+      let bSpd = bst.speed * 0.65;
+      if (now < b.frozenUntil) bSpd = 0;
+      else if (now < b.slowedUntil) bSpd *= 0.45;
+
+      b.angle = b.targetAngle;
+      b.vx = Math.cos(b.angle) * bSpd;
+      b.vy = Math.sin(b.angle) * bSpd;
+      b.x = Math.max(80, Math.min(WORLD_WIDTH - 80, b.x + b.vx));
+      b.y = Math.max(90, Math.min(getTerrainY(b.x) - bst.size * 0.4, b.y + b.vy));
+
+      if (Math.hypot(player.x - b.x, player.y - b.y) < 580 && now > player.stealthUntil && now > b.frozenUntil && now - b.lastShot > bst.fireRate * 1.6) {
+        b.lastShot = now;
+        fireSmartBullet(b, false);
+      }
+
+      if (b.hp <= 0) {
+        playSfx("boom");
+        spawnExplosion(b.x, b.y, bst.color, 25);
+        player.kills++;
+        player.score += (b.stage + 1) * 140;
+        player.xp += (b.stage + 1) * 85;
+        advanceQuest("kills", 1);
+        checkEvolution();
+
+        if (orbs.length < MAX_ORBS) {
+          const dropCount = Math.min(5, MAX_ORBS - orbs.length);
+          for (let k = 0; k < dropCount; k++) {
+            orbs.push(spawnOrb(b.x + (Math.random() - 0.5) * 60, b.y - 20, 55, true, true));
+          }
+        }
+        bots[i] = spawnBot();
+      }
+    }
+
+    // الكاميرا والزوم التلقائي الذكي كلما كبرت المركبة
+    const autoZoom = Math.max(0.65, 1.05 - player.stage * 0.018);
+    camera.zoom += ((autoZoom * camera.manualZoom) - camera.zoom) * 0.08;
+    camera.x += (player.x - camera.x) * 0.12;
+    camera.y += (player.y - camera.y) * 0.12;
+
+    // رسم العالم والكائنات
+    ctx.save();
+    ctx.fillStyle = "#0284c7";
+    ctx.fillRect(0, 0, width, height);
+
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, height);
+    skyGrad.addColorStop(0, "#090d16");
+    skyGrad.addColorStop(0.45, "#0369a1");
+    skyGrad.addColorStop(1, "#38bdf8");
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, width, height);
+
+    let shakeX = 0, shakeY = 0;
+    if (screenShake > 0) {
+      shakeX = (Math.random() - 0.5) * screenShake;
+      shakeY = (Math.random() - 0.5) * screenShake;
+      screenShake *= 0.85;
+      if (screenShake < 0.4) screenShake = 0;
+    }
+
+    ctx.translate(width / 2 + shakeX, height / 2 + shakeY);
+    ctx.scale(camera.zoom, camera.zoom);
+    ctx.translate(-camera.x, -camera.y);
+
+    // رسم البحر والأرض
+    ctx.fillStyle = "rgba(2, 132, 199, 0.45)";
+    ctx.fillRect(0, SEA_LEVEL, WORLD_WIDTH, 1200);
+
+    ctx.beginPath();
+    ctx.moveTo(0, 2600);
+    const startX = Math.max(0, Math.floor((camera.x - width / camera.zoom) / 40) * 40);
+    const endX = Math.min(WORLD_WIDTH, Math.ceil((camera.x + width / camera.zoom) / 40) * 40);
+    for (let gx = startX; gx <= endX; gx += 40) {
+      ctx.lineTo(gx, getTerrainY(gx));
+    }
+    ctx.lineTo(endX, 2600);
+    ctx.closePath();
+    ctx.fillStyle = "#14532d";
+    ctx.fill();
+    ctx.strokeStyle = "#22c55e";
+    ctx.lineWidth = 5;
+    ctx.stroke();
+
+    // رسم النجوم الظاهرة في الكاميرا فقط + الوميض في آخر 5 ثوانٍ
+    const viewMargin = 1000 / camera.zoom;
+    orbs.forEach(o => {
+      if (Math.abs(o.x - camera.x) > viewMargin || Math.abs(o.y - camera.y) > viewMargin) return;
+      if (o.expiresAt && o.expiresAt - now < 5000 && Math.floor(now / 150) % 2 === 0) return;
+      o.pulse += 0.08;
+      if (o.isStar) {
+        drawGoldStar(o.x, o.y, 5, o.r + Math.sin(o.pulse) * 1.8, (o.r + Math.sin(o.pulse) * 1.8) * 0.45, o.color);
+      } else {
+        ctx.beginPath();
+        ctx.arc(o.x, o.y, o.r + Math.sin(o.pulse) * 1.5, 0, Math.PI * 2);
+        ctx.fillStyle = o.color;
+        ctx.fill();
+      }
+    });
+
+    // رسم الصناديق التكتيكية
+    crates.forEach(c => {
+      if (Math.abs(c.x - camera.x) > viewMargin || Math.abs(c.y - camera.y) > viewMargin) return;
+      c.bob += 0.06;
+      const cy = c.y + Math.sin(c.bob) * 5;
+      ctx.save();
+      ctx.fillStyle = "rgba(251, 191, 36, 0.25)";
+      ctx.beginPath(); ctx.arc(c.x, cy, c.r + 5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#1e293b";
+      ctx.strokeStyle = "#fbbf24";
+      ctx.lineWidth = 2;
+      ctx.fillRect(c.x - 15, cy - 15, 30, 30);
+      ctx.strokeRect(c.x - 15, cy - 15, 30, 30);
+      ctx.font = "16px system-ui";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(c.type.icon, c.x, cy);
+      ctx.restore();
+    });
+    // رسم الألغام المزروعة
+    mines.forEach(m => {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, 12 + Math.sin(m.pulse) * 2, 0, Math.PI * 2);
+      ctx.fillStyle = "#1e293b";
+      ctx.fill();
+      ctx.strokeStyle = "#ef4444";
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.font = "14px system-ui";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("💣", m.x, m.y);
+      ctx.restore();
+    });
+
+    // رسم موجات الصدمة والتجميد
+    for (let i = shockwaves.length - 1; i >= 0; i--) {
+      const sw = shockwaves[i];
+      sw.r += 24;
+      sw.alpha -= 0.035;
+      if (sw.alpha <= 0 || sw.r >= sw.maxR) { shockwaves.splice(i, 1); continue; }
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
+      ctx.strokeStyle = sw.color;
+      ctx.globalAlpha = sw.alpha;
+      ctx.lineWidth = 5;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // رسم الزعماء الثلاثة
+    bosses.forEach(bs => {
+      if (!bs.alive) return;
+      const bImg = bs.id === "shark" ? sharkBossImg : (bs.id === "ufo" ? ufoBossImg : dragonImg);
+      ctx.save();
+      ctx.translate(bs.x, bs.y);
+      if (bImg) {
+        const aspect = bImg.width / bImg.height;
+        const bh = bs.size * 1.6, bw = bh * aspect;
+        if (bs.dir < 0) ctx.scale(-1, 1);
+        ctx.drawImage(bImg, -bw / 2, -bh / 2, bw, bh);
+      } else {
+        ctx.beginPath();
+        ctx.arc(0, 0, bs.size * 0.7, 0, Math.PI * 2);
+        ctx.fillStyle = bs.id === "shark" ? "#0284c7" : (bs.id === "ufo" ? "#a855f7" : "#dc2626");
+        ctx.fill();
+      }
+      ctx.restore();
+
+      ctx.fillStyle = "#fff";
+      ctx.font = "bold 13px system-ui";
+      ctx.textAlign = "center";
+      ctx.fillText(`${bs.name} (${Math.ceil(bs.hp)})`, bs.x, bs.y - bs.size * 0.9);
+    });
+
+    // دالة رسم أي مركبة (لاعب أو بوت أو خصم أونلاين)
+    function drawEntity(ent, isMe = false) {
+      const est = STAGES[ent.stage] || STAGES[0];
+      const sp = sprites[ent.stage];
+      ctx.save();
+      if (isMe && now < player.stealthUntil) ctx.globalAlpha = 0.35;
+      if (!isMe && ent.stealth) { ctx.restore(); return; }
+
+      const auraColor = isMe ? player.skinColor : (ent.skinColor || est.color);
+      ctx.beginPath();
+      ctx.arc(ent.x, ent.y, est.size * 0.75, 0, Math.PI * 2);
+      ctx.strokeStyle = auraColor;
+      ctx.lineWidth = isMe ? 3 : 1.5;
+      ctx.stroke();
+
+      if ((isMe && now < player.shieldUntil) || (!isMe && ent.shield)) {
+        ctx.beginPath();
+        ctx.arc(ent.x, ent.y, est.size * 0.95, 0, Math.PI * 2);
+        ctx.strokeStyle = "#38bdf8";
+        ctx.lineWidth = 3.5;
+        ctx.stroke();
+      }
+
+      ctx.translate(ent.x, ent.y);
+      const facingLeft = Math.cos(ent.angle) < 0;
+      if (facingLeft) ctx.scale(-1, 1);
+      if (sp) {
+        const aspect = sp.width / sp.height;
+        const dh = est.size * 1.35, dw = dh * aspect;
+        ctx.drawImage(sp, -dw / 2, -dh / 2, dw, dh);
+      } else {
+        ctx.fillStyle = est.color;
+        ctx.beginPath(); ctx.arc(0, 0, est.size * 0.5, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+
+      ctx.fillStyle = isMe ? "#fef08a" : "#fff";
+      ctx.font = "bold 11px system-ui";
+      ctx.textAlign = "center";
+      ctx.fillText(ent.name, ent.x, ent.y - est.size * 0.85);
+    }
+
+    bots.forEach(b => {
+      if (Math.abs(b.x - camera.x) < viewMargin) drawEntity(b, false);
+    });
+    Object.values(remotePlayers).forEach(rp => {
+      if (Math.abs(rp.x - camera.x) < viewMargin) drawEntity(rp, false);
+    });
+
+    player.trail.forEach(tr => {
+      ctx.save();
+      ctx.globalAlpha = tr.alpha;
+      ctx.fillStyle = player.skinColor;
+      ctx.beginPath();
+      ctx.arc(tr.x, tr.y, tr.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    });
+
+    drawEntity(player, true);
+
+    bullets.forEach(b => {
+      ctx.save();
+      ctx.fillStyle = b.color;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+      ctx.fill();
+      if (b.isHoming) {
+        ctx.strokeStyle = "#fef08a";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+      ctx.restore();
+    });
+
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx; p.y += p.vy; p.alpha -= p.decay;
+      if (p.alpha <= 0) { particles.splice(i, 1); continue; }
+      ctx.save();
+      ctx.globalAlpha = p.alpha;
+      ctx.fillStyle = p.color;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.restore();
+
+    document.getElementById("lvl-text").innerText = `المستوى ${player.stage + 1} / 20`;
+    document.getElementById("ship-title").innerText = st.name;
+    document.getElementById("hp-bar").style.width = `${Math.max(0, (player.hp / player.maxHp) * 100)}%`;
+    document.getElementById("xp-bar").style.width = `${Math.min(100, (player.xp / st.xp) * 100)}%`;
+    document.getElementById("oxy-bar").style.width = `${player.oxygen}%`;
+
+    const cdLeft = Math.ceil((player.skillCooldownUntil - now) / 1000);
+    if (cdLeft > 0) {
+      skillBtn.classList.add("cooldown");
+      skillBtn.innerHTML = `⏳<br>${cdLeft}ث`;
+    } else {
+      skillBtn.classList.remove("cooldown");
+      skillBtn.innerHTML = `⚡<br>قدرة`;
+    }
+
+    const allList = [{ name: player.name, score: player.score, isMe: true }, ...bots.map(b => ({ name: b.name, score: b.score })), ...Object.values(remotePlayers).map(r => ({ name: r.name, score: r.score || 0 }))];
+    allList.sort((a, b) => b.score - a.score);
+    const lbEl = document.getElementById("lb-list");
+    if (lbEl) {
+      lbEl.innerHTML = allList.slice(0, 5).map((item, idx) =>
+        `<div class="lb-row ${item.isMe ? 'lb-me' : ''}"><span>${idx + 1}. ${item.name}</span><span>${Math.floor(item.score)}</span></div>`
+      ).join("");
+    }
+
+    miniCtx.clearRect(0, 0, 120, 46);
+    miniCtx.fillStyle = "#0f172a";
+    miniCtx.fillRect(0, 0, 120, 46);
+    bosses.forEach(bs => {
+      if (!bs.alive) return;
+      miniCtx.fillStyle = bs.id === "shark" ? "#38bdf8" : (bs.id === "ufo" ? "#e879f9" : "#ef4444");
+      miniCtx.fillRect((bs.x / WORLD_WIDTH) * 120 - 2, (bs.y / 2200) * 46 - 2, 4, 4);
+    });
+    miniCtx.fillStyle = "#facc15";
+    miniCtx.beginPath();
+    miniCtx.arc((player.x / WORLD_WIDTH) * 120, (player.y / 2200) * 46, 3, 0, Math.PI * 2);
+    miniCtx.fill();
+
+    syncMyPlayerData();
+  }
+});
 
