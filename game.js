@@ -30,6 +30,7 @@
   const WORLD_WIDTH = 11000;
   const WORLD_HEIGHT = 2500;
   const MAX_ORBS = 450;
+  const BASE_ORBS = 420;
   const MAX_ROOM_PLAYERS = 25;
   const MAX_PARTICLES = 120;
   const MAX_FLOATING_TEXTS = 30;
@@ -61,6 +62,7 @@
 
   let adSafetyTimer = null;
   function showRewardedAd(onRewardCallback) {
+    if (player.watchingAd) return;
     player.watchingAd = true;
     syncMyPlayerData(true);
 
@@ -174,6 +176,11 @@
         osc.frequency.setValueAtTime(720, now + 0.18);
         gain.gain.setValueAtTime(0.12, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
         osc.start(now); osc.stop(now + 0.35);
+      } else if (type === "hurt") {
+        osc.type = "sawtooth"; osc.frequency.setValueAtTime(180, now);
+        osc.frequency.exponentialRampToValueAtTime(75, now + 0.12);
+        gain.gain.setValueAtTime(0.09, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+        osc.start(now); osc.stop(now + 0.12);
       }
     } catch (e) {}
   }
@@ -254,6 +261,7 @@
 
   const rawShark = new Image(); rawShark.src = "2.webp";
   rawShark.onload = () => { sharkBossImg = removeWhiteBackground(rawShark); };
+
   const SAFE_ZONES = [
     { id: "forest_cave", name: "🛡️ كهف الغابة الآمن", x: 1300, y: 1290, r: 210, maxStage: 11, color: "#4ade80" },
     { id: "coral_grotto", name: "🛡️ مغارة الشعاب الآمنة", x: 5100, y: 1850, r: 230, maxStage: 11, color: "#38bdf8" },
@@ -333,7 +341,7 @@
     stage: 0, rebirths: 0, stars: 0, rebirthReady: false, baseRevivesUsed: 0,
     xp: 0, score: 0, hp: 100, maxHp: 100, oxygen: 100,
     skinColor: "#38bdf8", watchingAd: false, wasInSafeZone: false,
-    lastShot: 0, skillCooldownUntil: 0, lastEnvWarn: 0,
+    lastShot: 0, skillCooldownUntil: 0, lastEnvWarn: 0, lastHurtSfx: 0,
     shieldUntil: 0, overdriveUntil: 0, magnetUntil: 0, stealthUntil: 0, autoFireUntil: 0,
     frozenUntil: 0, slowedUntil: 0, streakCount: 0, streakBoostUntil: 0,
     crateBag: [], trail: [],
@@ -407,7 +415,6 @@
       crateDrops: 5, starDrops: 25
     }
   ];
-
   document.querySelectorAll(".skin-dot").forEach(dot => {
     dot.addEventListener("click", () => {
       document.querySelectorAll(".skin-dot").forEach(d => d.classList.remove("active"));
@@ -502,6 +509,7 @@
     }
     return bestAngle;
   }
+
   function activateCratePower(item) {
     const now = Date.now();
     const LOCAL_RANGE = 650;
@@ -629,7 +637,6 @@
       showBanner("👻 تمويه الشبح مفعل! أصبحت مخفياً");
     }
   }
-
   function activateSpecialSkill() {
     if (!gameRunning || player.watchingAd) return;
     if (getActiveSafeZone(player.x, player.y, player.stage)) {
@@ -867,6 +874,7 @@
     }
     if (isPlayer) playSfx("shoot");
   }
+
   function updateRebirthButton() {
     const rBtn = document.getElementById("rebirth-btn");
     if (!rBtn) return;
@@ -927,7 +935,6 @@
       bar.appendChild(dangerImg);
     }
   }
-
   const BOT_NAMES = ["صقر السماء", "كابتن عمر", "الذئب", "الجوكر", "النمر الأسود", "فارس", "الأمير", "الشبح", "النسر", "الأسطورة", "رعد", "برق", "كاسر", "القناص"];
 
   function spawnBot(isEliteChampion = false, customX = null, customY = null) {
@@ -1267,6 +1274,10 @@
         const dmgVal = hit.dmg || 20;
         player.hp -= dmgVal;
         screenShake = 5;
+        if (Date.now() - player.lastHurtSfx > 250) {
+          player.lastHurtSfx = Date.now();
+          playSfx("hurt");
+        }
         spawnFloatingText(player.x, player.y - 25, `-${Math.round(dmgVal)}`, "#ef4444");
         spawnExplosion(player.x, player.y, "#ef4444", 8);
       });
@@ -1335,7 +1346,6 @@
       });
     }
   }
-
   let lastSync = 0;
   function syncMyPlayerData(force = false) {
     if (!isOnline || !gameRunning) return;
@@ -1382,6 +1392,7 @@
   let joy = { active: false, id: null, sx: 0, sy: 0, dx: 0, dy: 0 };
   let aim = { active: false, id: null, sx: 0, sy: 0, dx: 0, dy: 0 };
   let keys = {};
+  let isMouseMode = false;
 
   window.addEventListener("keydown", e => {
     keys[e.key.toLowerCase()] = true;
@@ -1393,6 +1404,7 @@
   if (aimPad) {
     aimPad.addEventListener("touchstart", e => {
       e.preventDefault(); e.stopPropagation();
+      isMouseMode = false;
       const t = e.changedTouches[0];
       aim = { active: true, id: t.identifier, sx: t.clientX, sy: t.clientY, dx: 0, dy: 0 };
     }, { passive: false });
@@ -1400,6 +1412,7 @@
 
   if (canvas) {
     canvas.addEventListener("touchstart", e => {
+      isMouseMode = false;
       for (const t of e.changedTouches) {
         if (t.clientX < width * 0.5 && !joy.active) {
           joy = { active: true, id: t.identifier, sx: t.clientX, sy: t.clientY, dx: 0, dy: 0 };
@@ -1411,11 +1424,12 @@
 
     canvas.addEventListener("mousemove", e => {
       if (!gameRunning) return;
+      isMouseMode = true;
       const wx = (e.clientX - width / 2) / camera.zoom + camera.x;
       const wy = (e.clientY - height / 2) / camera.zoom + camera.y;
       player.angle = Math.atan2(wy - player.y, wx - player.x);
     });
-    canvas.addEventListener("mousedown", () => { if (gameRunning) aim.active = true; });
+    canvas.addEventListener("mousedown", () => { if (gameRunning) { isMouseMode = true; aim.active = true; } });
   }
 
   window.addEventListener("touchmove", e => {
@@ -1508,7 +1522,7 @@
     }
 
     orbs = [];
-    for (let i = 0; i < 420; i++) orbs.push(spawnOrb());
+    for (let i = 0; i < BASE_ORBS; i++) orbs.push(spawnOrb());
 
     crates = [];
     for (let i = 0; i < 16; i++) crates.push(spawnCrate());
@@ -1571,6 +1585,9 @@
   const reviveAdBtn = document.getElementById("revive-ad-btn");
   if (reviveAdBtn) {
     reviveAdBtn.addEventListener("click", () => {
+      if (reviveAdBtn.disabled || player.watchingAd) return;
+      reviveAdBtn.disabled = true;
+
       let mode = "half";
       if (player.baseRevivesUsed < 2) {
         mode = "base";
@@ -1597,6 +1614,8 @@
     const wasInArena = inChampionsArena;
     gameRunning = false;
     inChampionsArena = false;
+
+    localStorage.removeItem("aeroEvoActiveRun");
 
     if (!wasInArena && isOnline && roomRef) {
       const dropInfo = getEntityDropStats(player.stage, false);
@@ -1632,6 +1651,7 @@
     }
 
     if (reviveAdBtn) {
+      reviveAdBtn.disabled = false;
       reviveAdBtn.style.display = "inline-block";
       if (player.baseRevivesUsed < 2) {
         const remainingBase = 2 - player.baseRevivesUsed;
@@ -1815,7 +1835,7 @@
       if (joy.active && Math.hypot(joy.dx, joy.dy) > 8) {
         moveX = Math.max(-1, Math.min(1, joy.dx / 45));
         moveY = Math.max(-1, Math.min(1, joy.dy / 45));
-        if (!aim.active && now >= player.autoFireUntil) player.angle = Math.atan2(joy.dy, joy.dx);
+        if (!aim.active && !isMouseMode && now >= player.autoFireUntil) player.angle = Math.atan2(joy.dy, joy.dx);
       }
 
       let speedMult = 1;
@@ -1915,7 +1935,7 @@
             o.y += ((player.y - o.y) / d) * 11;
           }
           if (d < st.size + o.r + (now < player.magnetUntil ? 15 : magnetR)) {
-            if (o.expiresAt || orbs.length > MAX_ORBS) orbs.splice(i, 1);
+            if (orbs.length > BASE_ORBS) orbs.splice(i, 1);
             else orbs[i] = spawnOrb();
             player.xp += o.val;
             player.score += o.val;
@@ -1947,6 +1967,7 @@
         }
       }
     }
+
     let activeBoss = null;
     if (!inChampionsArena) {
       bosses.forEach(bs => {
@@ -2170,6 +2191,10 @@
         if (!inSafe && !protectedNewbie && now > player.shieldUntil && !(inChampionsArena && now < arenaPrepUntil)) {
           player.hp -= b.dmg;
           screenShake = 5;
+          if (now - player.lastHurtSfx > 250) {
+            player.lastHurtSfx = now;
+            playSfx("hurt");
+          }
           spawnFloatingText(player.x, player.y - 25, `-${Math.round(b.dmg)}`, "#ef4444");
         }
         spawnExplosion(b.x, b.y, b.color, 8);
@@ -2314,7 +2339,7 @@
         for (let k = orbs.length - 1; k >= 0; k--) {
           const o = orbs[k];
           if (Math.hypot(o.x - b.x, o.y - b.y) < bst.size + o.r + 12) {
-            if (o.expiresAt || orbs.length > MAX_ORBS) orbs.splice(k, 1);
+            if (orbs.length > BASE_ORBS) orbs.splice(k, 1);
             else orbs[k] = spawnOrb();
             b.xp += o.val * 0.85;
             b.score += o.val;
@@ -2537,8 +2562,10 @@
 
     const autoZoom = Math.max(0.65, 1.05 - player.stage * 0.018);
     camera.zoom += ((autoZoom * camera.manualZoom) - camera.zoom) * 0.08;
-    camera.x += (player.x - camera.x) * 0.12;
-    camera.y += (player.y - camera.y) * 0.12;
+    const lookAheadX = player.x + player.vx * 12;
+    const lookAheadY = player.y + player.vy * 8;
+    camera.x += (lookAheadX - camera.x) * 0.12;
+    camera.y += (lookAheadY - camera.y) * 0.12;
 
     ctx.save();
     const skyGrad = ctx.createLinearGradient(0, 0, 0, height);
@@ -2805,6 +2832,25 @@
       ctx.save();
       if (isMe && now < player.stealthUntil) ctx.globalAlpha = 0.35;
 
+      if (!isMe) {
+        const stageDiff = (ent.stage || 0) - player.stage;
+        if (stageDiff >= 3) {
+          ctx.beginPath();
+          ctx.arc(ent.x, ent.y, est.size * 1.15, 0, Math.PI * 2);
+          ctx.strokeStyle = "rgba(239, 68, 68, 0.55)";
+          ctx.lineWidth = 2.5;
+          ctx.setLineDash([6, 4]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        } else if (stageDiff < 0) {
+          ctx.beginPath();
+          ctx.arc(ent.x, ent.y, est.size * 1.1, 0, Math.PI * 2);
+          ctx.strokeStyle = "rgba(74, 222, 128, 0.45)";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
+      }
+
       const isKing = (isMe && globalKing.isPlayer) || (isRemote && ent.uid === globalKing.uid);
       const auraColor = isKing ? "#fbbf24" : (isMe ? player.skinColor : (ent.skinColor || est.color));
 
@@ -2865,6 +2911,19 @@
         ctx.fill();
         ctx.restore();
       });
+
+      if (isMouseMode) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(player.x + Math.cos(player.angle) * (st.size * 0.8), player.y + Math.sin(player.angle) * (st.size * 0.8));
+        ctx.lineTo(player.x + Math.cos(player.angle) * 260, player.y + Math.sin(player.angle) * 260);
+        ctx.strokeStyle = "rgba(250, 204, 21, 0.28)";
+        ctx.setLineDash([6, 6]);
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.restore();
+      }
+
       drawEntity(player, true, false);
     }
 
@@ -2908,6 +2967,54 @@
     }
 
     ctx.restore();
+
+    if (!inChampionsArena && !player.watchingAd) {
+      const drawEdgeIndicator = (targetX, targetY, label, color) => {
+        const sx = (targetX - camera.x) * camera.zoom + width / 2;
+        const sy = (targetY - camera.y) * camera.zoom + height / 2;
+        if (sx >= 20 && sx <= width - 20 && sy >= 20 && sy <= height - 20) return;
+
+        const ang = Math.atan2(targetY - camera.y, targetX - camera.x);
+        const pad = 42;
+        const ix = Math.max(pad, Math.min(width - pad, width / 2 + Math.cos(ang) * (width / 2 - pad)));
+        const iy = Math.max(pad, Math.min(height - pad, height / 2 + Math.sin(ang) * (height / 2 - pad)));
+
+        ctx.save();
+        ctx.translate(ix, iy);
+        ctx.rotate(ang);
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(12, 0);
+        ctx.lineTo(-8, -8);
+        ctx.lineTo(-4, 0);
+        ctx.lineTo(-8, 8);
+        ctx.closePath();
+        ctx.fill();
+        ctx.rotate(-ang);
+        ctx.font = "bold 12px system-ui";
+        ctx.textAlign = "center";
+        ctx.fillText(label, 0, -13);
+        ctx.restore();
+      };
+
+      bosses.forEach(bs => {
+        if (!bs.alive) return;
+        const icon = bs.id === "shark" ? "🦈" : (bs.id === "ufo" ? "🛸" : "🐉");
+        const col = bs.id === "shark" ? "#38bdf8" : (bs.id === "ufo" ? "#e879f9" : "#f97316");
+        drawEdgeIndicator(bs.x, bs.y, icon, col);
+      });
+
+      if (player.hp < player.maxHp * 0.35) {
+        let nearestZone = null, minZD = Infinity;
+        SAFE_ZONES.forEach(sz => {
+          if (player.stage <= sz.maxStage) {
+            const d = Math.hypot(sz.x - player.x, sz.y - player.y);
+            if (d < minZD) { minZD = d; nearestZone = sz; }
+          }
+        });
+        if (nearestZone) drawEdgeIndicator(nearestZone.x, nearestZone.y, "🛡️", nearestZone.color);
+      }
+    }
 
     if (joy.active) {
       ctx.save();
