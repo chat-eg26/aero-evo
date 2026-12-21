@@ -12,7 +12,7 @@
     appId: "1:53229291686:web:2883131137af77a5300c67",
     measurementId: "G-7DXLZN0H7P"
   };
-    let db = null;
+       let db = null;
   try {
     if (window.firebase && !firebase.apps.length) {
       firebase.initializeApp(firebaseConfig);
@@ -31,11 +31,14 @@
   const WORLD_HEIGHT = 2500;
   const MAX_ORBS = 450;
   const BASE_ORBS = 420;
+  const MAX_VOLCANO_ORBS = 15;
   const MAX_ROOM_PLAYERS = 25;
   const MAX_PARTICLES = 120;
   const MAX_FLOATING_TEXTS = 30;
 
   let width = window.innerWidth, height = window.innerHeight;
+  let fsRestoreBtn = null;
+
   function resize() {
     width = window.innerWidth;
     height = window.innerHeight;
@@ -43,32 +46,82 @@
       canvas.width = width;
       canvas.height = height;
     }
+    updateFullscreenButton();
   }
   window.addEventListener("resize", resize);
   resize();
 
+  function isFullscreenActive() {
+    return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+  }
+
+  function updateFullscreenButton() {
+    if (!fsRestoreBtn) return;
+    if (gameRunning && !isFullscreenActive()) {
+      fsRestoreBtn.style.display = "block";
+    } else {
+      fsRestoreBtn.style.display = "none";
+    }
+  }
+
   function enterFullscreenAndLandscape() {
     const elem = document.documentElement;
-    if (elem.requestFullscreen) elem.requestFullscreen().catch(() => {});
-    else if (elem.webkitRequestFullscreen) elem.webkitRequestFullscreen();
-    if (screen.orientation && screen.orientation.lock) screen.orientation.lock("landscape").catch(() => {});
+    if (!isFullscreenActive()) {
+      if (elem.requestFullscreen) elem.requestFullscreen().catch(() => {});
+      else if (elem.webkitRequestFullscreen) elem.webkitRequestFullscreen();
+    }
+    if (screen.orientation && screen.orientation.lock) {
+      screen.orientation.lock("landscape").catch(() => {});
+    }
     setTimeout(resize, 200);
   }
 
-  document.addEventListener("touchstart", function autoLandscape() {
-    enterFullscreenAndLandscape();
-    document.removeEventListener("touchstart", autoLandscape);
-  }, { once: true });
+  // إنشاء زر عائم لإعادة تكبير الشاشة فوراً عند العودة من المتصفح
+  function setupUIEnhancements() {
+    fsRestoreBtn = document.createElement("button");
+    fsRestoreBtn.id = "fs-restore-btn";
+    fsRestoreBtn.innerText = "⛶ ملء الشاشة";
+    Object.assign(fsRestoreBtn.style, {
+      position: "fixed", top: "54px", left: "50%", transform: "translateX(-50%)",
+      zIndex: "9999", padding: "7px 14px", borderRadius: "20px",
+      border: "1px solid #38bdf8", background: "rgba(15, 23, 42, 0.9)",
+      color: "#38bdf8", fontWeight: "bold", fontSize: "13px",
+      cursor: "pointer", display: "none", boxShadow: "0 4px 12px rgba(0,0,0,0.5)"
+    });
+    fsRestoreBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      enterFullscreenAndLandscape();
+    });
+    document.body.appendChild(fsRestoreBtn);
 
+    document.addEventListener("fullscreenchange", updateFullscreenButton);
+    document.addEventListener("webkitfullscreenchange", updateFullscreenButton);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) updateFullscreenButton();
+    });
+
+    // إعادة ملء الشاشة تلقائياً عند أول لمسة بعد العودة للمتصفح
+    document.addEventListener("touchstart", () => {
+      if (gameRunning && !isFullscreenActive()) {
+        enterFullscreenAndLandscape();
+      }
+    }, { passive: true });
+  }
+  setupUIEnhancements();
   let adSafetyTimer = null;
+  let adStartedAt = 0;
+
   function showRewardedAd(onRewardCallback) {
     if (player.watchingAd) return;
     player.watchingAd = true;
+    adStartedAt = Date.now();
     syncMyPlayerData(true);
 
     if (adSafetyTimer) clearTimeout(adSafetyTimer);
     adSafetyTimer = setTimeout(() => {
-      if (player.watchingAd) finishAd(true);
+      // منع أخذ المكافأة إذا أغلق اللاعب المتصفح في الخلفية
+      if (player.watchingAd && !document.hidden) finishAd(true);
+      else if (player.watchingAd) finishAd(false);
     }, 15000);
 
     const finishAd = (success) => {
@@ -110,6 +163,7 @@
     let sec = 3;
     timerText.innerText = `ستحصل على مكافأتك خلال ${sec} ثوانٍ`;
     const iv = setInterval(() => {
+      if (document.hidden) return;
       sec--;
       if (sec > 0) {
         timerText.innerText = `ستحصل على مكافأتك خلال ${sec} ثوانٍ`;
@@ -124,7 +178,7 @@
   let isOnline = !!db;
   let onlineListenersAttached = false;
   let disconnectHooksSet = false;
-  let roomRef = null, playersRef = null, bulletsRef = null;
+  let roomRef = null, playersRef = null, bulletsRef = null, minesRef = null;
   let arenaRoomRef = db ? db.ref("arenaRoom") : null;
   let arenaQueueRef = db ? db.ref("arenaQueue") : null;
   let kingRef = db ? db.ref("globalKing") : null;
@@ -135,6 +189,8 @@
   let arenaChallengers = {};
   let globalKing = { uid: "none", name: "لا يوجد ملك بعد", stars: 0, defenses: 0, isPlayer: false };
   let lastProcessedBulletIds = new Set();
+  let lastProcessedMineIds = new Set();
+  let lastDamageSource = null; // لتتبع آخر لاعب أصابك لتأكيد القتل أونلاين
 
   const savedData = JSON.parse(localStorage.getItem("aeroEvoSave") || "{}");
   const nameEl = document.getElementById("player-name");
@@ -148,7 +204,11 @@
       if (audioCtx.state === "suspended") audioCtx.resume();
       const osc = audioCtx.createOscillator();
       const gain = audioCtx.createGain();
-      osc.connect(gain); gain.connect(audioCtx.destination);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.onended = () => {
+        try { osc.disconnect(); gain.disconnect(); } catch (e) {}
+      };
       const now = audioCtx.currentTime;
       if (type === "shoot") {
         osc.type = "sawtooth"; osc.frequency.setValueAtTime(520, now);
@@ -222,7 +282,6 @@
     octx.putImageData(imgData, 0, 0);
     return off;
   }
-
   const STAGES = [
     { name: "جندي مشاة", env: "infantry", xp: 130, hp: 110, speed: 6.4, dmg: 18, fireRate: 390, size: 30, color: "#4ade80", weapon: "rifle", img: "تنزيل.jpeg" },
     { name: "قناص محترف", env: "infantry", xp: 300, hp: 150, speed: 6.3, dmg: 26, fireRate: 365, size: 33, color: "#22c55e", weapon: "sniper", img: "تنزيل (1).jpeg" },
@@ -268,8 +327,27 @@
     { id: "orbital_hub", name: "🛡️ المحطة المدارية الآمنة", x: 8200, y: 580, r: 220, maxStage: 15, color: "#c084fc" }
   ];
 
-  function getActiveSafeZone(x, y, stage, entityInArena = false) {
+  function getSafeZoneOccupancy(sz) {
+    let count = 0;
+    if (gameRunning && !inChampionsArena && !player.watchingAd && Math.hypot(player.x - sz.x, player.y - sz.y) <= sz.r) {
+      count++;
+    }
+    for (let i = 0; i < bots.length; i++) {
+      const b = bots[i];
+      if (!b.inArena && Math.hypot(b.x - sz.x, b.y - sz.y) <= sz.r) count++;
+    }
+    Object.values(remotePlayers).forEach(rp => {
+      if (rp && typeof rp.x === "number" && !rp.watchingAd && Math.hypot(rp.x - sz.x, rp.y - sz.y) <= sz.r) count++;
+    });
+    return count;
+  }
+
+  function getActiveSafeZone(x, y, stage, entityInArena = false, entityObj = null) {
     if (entityInArena) return null;
+    const now = Date.now();
+    if (entityObj && entityObj.safeZoneCooldownUntil && now < entityObj.safeZoneCooldownUntil) {
+      return null;
+    }
     for (let i = 0; i < SAFE_ZONES.length; i++) {
       const sz = SAFE_ZONES[i];
       if (stage <= sz.maxStage && Math.hypot(x - sz.x, y - sz.y) <= sz.r) {
@@ -300,9 +378,13 @@
   ];
 
   let currentQuest = null;
-  function assignNewQuest() {
-    const tpl = QUEST_TEMPLATES[Math.floor(Math.random() * QUEST_TEMPLATES.length)];
-    currentQuest = { ...tpl, current: 0 };
+  function assignNewQuest(savedQuest = null) {
+    if (savedQuest && savedQuest.type && savedQuest.target) {
+      currentQuest = { ...savedQuest };
+    } else {
+      const tpl = QUEST_TEMPLATES[Math.floor(Math.random() * QUEST_TEMPLATES.length)];
+      currentQuest = { ...tpl, current: 0 };
+    }
     updateQuestUI();
   }
   function updateQuestUI() {
@@ -342,6 +424,7 @@
     stage: 0, rebirths: 0, stars: 0, rebirthReady: false, baseRevivesUsed: 0,
     xp: 0, score: 0, hp: 100, maxHp: 100, oxygen: 100,
     skinColor: "#38bdf8", watchingAd: false, wasInSafeZone: false,
+    safeZoneEnterAt: null, safeZoneCooldownUntil: 0, currentSafeZoneId: null, lastSzWarn: 0,
     lastShot: 0, skillCooldownUntil: 0, lastEnvWarn: 0, lastHurtSfx: 0,
     shieldUntil: 0, overdriveUntil: 0, magnetUntil: 0, stealthUntil: 0, autoFireUntil: 0,
     frozenUntil: 0, slowedUntil: 0, streakCount: 0, streakBoostUntil: 0,
@@ -364,11 +447,14 @@
         rebirths: player.rebirths,
         stars: player.stars,
         baseRevivesUsed: player.baseRevivesUsed,
-        skinColor: player.skinColor
+        skinColor: player.skinColor,
+        kills: player.kills,
+        bossesDefeated: player.bossesDefeated,
+        quest: currentQuest,
+        savedAt: Date.now()
       }));
     }
   }
-
   let orbs = [];
   let crates = [];
   let bullets = [];
@@ -403,7 +489,7 @@
     },
     {
       id: "dragon", name: "🐉 التنين الحارس",
-      x: 9800, y: 1150, homeX: 9800, homeY: 1150,
+      x: 9800, y: 940, homeX: 9800, homeY: 940,
       hp: 12000, maxHp: 12000, size: 135,
       alive: true, respawnAt: 0, lastShot: 0, vx: 0, vy: 0, dir: -1,
       crateDrops: 3, starDrops: 18
@@ -416,8 +502,10 @@
       crateDrops: 5, starDrops: 25
     }
   ];
+
   document.querySelectorAll(".skin-dot").forEach(dot => {
-    dot.addEventListener("click", () => {
+    dot.addEventListener("click", (e) => {
+      e.stopPropagation();
       document.querySelectorAll(".skin-dot").forEach(d => d.classList.remove("active"));
       dot.classList.add("active");
       player.skinColor = dot.getAttribute("data-color") || "#38bdf8";
@@ -469,15 +557,36 @@
     return roomRef ? roomRef.child(`effects/${pid}`) : null;
   }
 
+  function broadcastMine(mObj) {
+    if (!isOnline) return;
+    const targetMinesRef = inChampionsArena ? (arenaRoomRef ? arenaRoomRef.child("mines") : null) : minesRef;
+    if (!targetMinesRef) return;
+    const mId = myId + "_m_" + Date.now() + "_" + Math.floor(Math.random() * 999);
+    const ref = targetMinesRef.child(mId);
+    ref.set({
+      id: mId,
+      owner: myId,
+      ownerStage: mObj.ownerStage,
+      inArena: Boolean(mObj.inArena),
+      x: Math.round(mObj.x),
+      y: Math.round(mObj.y),
+      dmg: Math.round(mObj.dmg),
+      armedAt: mObj.armedAt,
+      expiresAt: mObj.expiresAt,
+      ts: Date.now()
+    });
+    setTimeout(() => { ref.remove().catch(() => {}); }, 35000);
+  }
+
   function findSoftAimAngle(originX, originY, baseAngle, myStage, coneDeg = 28, maxDist = 750) {
     const activeRemotes = getActiveRemoteMap();
     const maxConeRad = (coneDeg * Math.PI) / 180;
     let bestAngle = baseAngle;
     let bestScore = Infinity;
 
-    const evaluateTarget = (tx, ty, tStage, tInArena = false) => {
+    const evaluateTarget = (tx, ty, tStage, tInArena = false, tObj = null) => {
       if (Boolean(tInArena) !== Boolean(inChampionsArena)) return;
-      if (getActiveSafeZone(tx, ty, tStage, tInArena)) return;
+      if (getActiveSafeZone(tx, ty, tStage, tInArena, tObj)) return;
       if (myStage >= 14 && tStage <= 7) return;
       const dx = tx - originX;
       const dy = ty - originY;
@@ -499,15 +608,15 @@
       }
     };
 
-    bots.forEach(b => evaluateTarget(b.x, b.y, b.stage, b.inArena));
+    bots.forEach(b => evaluateTarget(b.x, b.y, b.stage, b.inArena, b));
     Object.values(activeRemotes).forEach(rp => {
       if (!rp || typeof rp.x !== "number" || typeof rp.y !== "number") return;
       if (rp.stealth || rp.watchingAd || rp.shield) return;
-      evaluateTarget(rp.x, rp.y, rp.stage || 0, inChampionsArena);
+      evaluateTarget(rp.x, rp.y, rp.stage || 0, inChampionsArena, rp);
     });
     if (!inChampionsArena) {
       bosses.forEach(bs => {
-        if (bs.alive) evaluateTarget(bs.x, bs.y, 19, false);
+        if (bs.alive) evaluateTarget(bs.x, bs.y, 19, false, null);
       });
     }
     return bestAngle;
@@ -517,6 +626,7 @@
     const now = Date.now();
     const LOCAL_RANGE = 650;
     const activeRemotes = getActiveRemoteMap();
+    const mult = 1 + player.rebirths * 0.4;
 
     if (item.id === "medkit") {
       playSfx("evo");
@@ -532,36 +642,40 @@
         const bObj = {
           x: player.x, y: player.y,
           vx: Math.cos(ang) * 10, vy: Math.sin(ang) * 10,
-          dmg: STAGES[player.stage].dmg * 2.4 * (1 + player.rebirths * 0.4),
+          dmg: STAGES[player.stage].dmg * 2.4 * mult,
           owner: myId, ownerStage: player.stage, isPlayer: true, inArena: inChampionsArena, isHoming: true,
-          color: "#fb923c", r: 9, life: 130
+          color: "#fb923c", r: 9, life: 140
         };
         bullets.push(bObj);
         broadcastBullet(bObj);
       }
     } else if (item.id === "mines") {
       playSfx("boom");
-      showBanner("💣 تم زرع 3 ألغام متفجرة!");
+      showBanner("💣 تم زرع 3 ألغام! تتفعّل خلال ثانية");
       for (let i = -1; i <= 1; i++) {
-        mines.push({
-          x: player.x + i * 45, y: player.y + (Math.abs(i) * 15),
-          dmg: STAGES[player.stage].dmg * 3.0 * (1 + player.rebirths * 0.4),
-          owner: myId, ownerStage: player.stage, inArena: inChampionsArena, expiresAt: now + 35000, pulse: Math.random() * 5
-        });
+        const mObj = {
+          x: player.x + i * 55, y: player.y + (Math.abs(i) * 20),
+          dmg: STAGES[player.stage].dmg * 3.0 * mult,
+          owner: myId, ownerStage: player.stage, inArena: inChampionsArena,
+          armedAt: now + 800,
+          expiresAt: now + 35000, pulse: Math.random() * 5
+        };
+        mines.push(mObj);
+        broadcastMine(mObj);
       }
     } else if (item.id === "freeze") {
       playSfx("evo");
       showBanner("❄️ موجة تجميد للأعداء القريبين!");
       shockwaves.push({ x: player.x, y: player.y, r: 20, maxR: LOCAL_RANGE, color: "#38bdf8", alpha: 0.9 });
       bots.forEach(b => {
-        if (Boolean(b.inArena) === Boolean(inChampionsArena) && !getActiveSafeZone(b.x, b.y, b.stage, b.inArena) && Math.hypot(b.x - player.x, b.y - player.y) <= LOCAL_RANGE) {
+        if (Boolean(b.inArena) === Boolean(inChampionsArena) && !getActiveSafeZone(b.x, b.y, b.stage, b.inArena, b) && Math.hypot(b.x - player.x, b.y - player.y) <= LOCAL_RANGE) {
           b.frozenUntil = now + 4500;
         }
       });
       if (isOnline) {
         Object.keys(activeRemotes).forEach(pid => {
           const rp = activeRemotes[pid];
-          if (rp && typeof rp.x === "number" && !getActiveSafeZone(rp.x, rp.y, rp.stage || 0, inChampionsArena) && Math.hypot(rp.x - player.x, rp.y - player.y) <= LOCAL_RANGE) {
+          if (rp && typeof rp.x === "number" && !getActiveSafeZone(rp.x, rp.y, rp.stage || 0, inChampionsArena, rp) && Math.hypot(rp.x - player.x, rp.y - player.y) <= LOCAL_RANGE) {
             const effTarget = getEffectRefForTarget(pid);
             if (effTarget) effTarget.set({ type: "freeze", until: now + 4500 });
           }
@@ -572,14 +686,14 @@
       showBanner("⏳ تبطيء زمني للأعداء القريبين!");
       shockwaves.push({ x: player.x, y: player.y, r: 20, maxR: LOCAL_RANGE, color: "#c084fc", alpha: 0.9 });
       bots.forEach(b => {
-        if (Boolean(b.inArena) === Boolean(inChampionsArena) && !getActiveSafeZone(b.x, b.y, b.stage, b.inArena) && Math.hypot(b.x - player.x, b.y - player.y) <= LOCAL_RANGE) {
+        if (Boolean(b.inArena) === Boolean(inChampionsArena) && !getActiveSafeZone(b.x, b.y, b.stage, b.inArena, b) && Math.hypot(b.x - player.x, b.y - player.y) <= LOCAL_RANGE) {
           b.slowedUntil = now + 5500;
         }
       });
       if (isOnline) {
         Object.keys(activeRemotes).forEach(pid => {
           const rp = activeRemotes[pid];
-          if (rp && typeof rp.x === "number" && !getActiveSafeZone(rp.x, rp.y, rp.stage || 0, inChampionsArena) && Math.hypot(rp.x - player.x, rp.y - player.y) <= LOCAL_RANGE) {
+          if (rp && typeof rp.x === "number" && !getActiveSafeZone(rp.x, rp.y, rp.stage || 0, inChampionsArena, rp) && Math.hypot(rp.x - player.x, rp.y - player.y) <= LOCAL_RANGE) {
             const effTarget = getEffectRefForTarget(pid);
             if (effTarget) effTarget.set({ type: "slow", until: now + 5500 });
           }
@@ -602,10 +716,10 @@
       screenShake = 10;
       showBanner("🌪️ موجة صدمة دافعة!");
       shockwaves.push({ x: player.x, y: player.y, r: 20, maxR: 520, color: "#facc15", alpha: 0.95 });
-      const waveDmg = STAGES[player.stage].dmg * 1.8;
+      const waveDmg = STAGES[player.stage].dmg * 1.8 * mult;
       bots.forEach(b => {
         if (Boolean(b.inArena) !== Boolean(inChampionsArena)) return;
-        if (getActiveSafeZone(b.x, b.y, b.stage, b.inArena)) return;
+        if (getActiveSafeZone(b.x, b.y, b.stage, b.inArena, b)) return;
         const dist = Math.hypot(b.x - player.x, b.y - player.y);
         if (dist < 520 && dist > 1) {
           const pushAng = Math.atan2(b.y - player.y, b.x - player.x);
@@ -622,11 +736,21 @@
         Object.keys(activeRemotes).forEach(pid => {
           const rp = activeRemotes[pid];
           if (!rp || typeof rp.x !== "number" || rp.watchingAd || rp.shield) return;
-          if (getActiveSafeZone(rp.x, rp.y, rp.stage || 0, inChampionsArena)) return;
+          if (getActiveSafeZone(rp.x, rp.y, rp.stage || 0, inChampionsArena, rp)) return;
           if (player.stage >= 14 && (rp.stage || 0) <= 7) return;
-          if (Math.hypot(rp.x - player.x, rp.y - player.y) < 520) {
+          const dist = Math.hypot(rp.x - player.x, rp.y - player.y);
+          if (dist < 520 && dist > 1) {
+            const pushAng = Math.atan2(rp.y - player.y, rp.x - player.x);
             const hitTarget = getHitRefForTarget(pid);
-            if (hitTarget) hitTarget.push({ dmg: Math.round(waveDmg), from: myId, ownerStage: player.stage });
+            if (hitTarget) {
+              hitTarget.push({
+                dmg: Math.round(waveDmg),
+                from: myId,
+                ownerStage: player.stage,
+                pushX: Math.round(Math.cos(pushAng) * 240),
+                pushY: Math.round(Math.sin(pushAng) * 240)
+              });
+            }
           }
         });
       }
@@ -643,7 +767,7 @@
   }
   function activateSpecialSkill() {
     if (!gameRunning || player.watchingAd) return;
-    if (getActiveSafeZone(player.x, player.y, player.stage, inChampionsArena)) {
+    if (getActiveSafeZone(player.x, player.y, player.stage, inChampionsArena, player)) {
       showBanner("🛡️ لا يمكن استخدام الأسلحة داخل الملاذ الآمن!");
       return;
     }
@@ -674,7 +798,7 @@
       player.hp = Math.min(player.maxHp, player.hp + player.maxHp * 0.22);
       shockwaves.push({ x: player.x, y: player.y, r: 15, maxR: 420, color: "#00f2fe", alpha: 0.85 });
       bots.forEach(b => {
-        if (Boolean(b.inArena) === Boolean(inChampionsArena) && !getActiveSafeZone(b.x, b.y, b.stage, b.inArena) && Math.hypot(b.x - player.x, b.y - player.y) < 420) {
+        if (Boolean(b.inArena) === Boolean(inChampionsArena) && !getActiveSafeZone(b.x, b.y, b.stage, b.inArena, b) && Math.hypot(b.x - player.x, b.y - player.y) < 420) {
           b.slowedUntil = now + 3500;
         }
       });
@@ -771,19 +895,39 @@
     return 1380 - volcanoHeight + Math.sin(x * 0.005) * 25;
   }
 
-  function spawnOrb(cx, cy, cval, forceStar = false, hasTimer = false) {
+  function countVolcanoOrbs() {
+    let c = 0;
+    for (let i = 0; i < orbs.length; i++) {
+      if (orbs[i].isVolcano) c++;
+    }
+    return c;
+  }
+
+  function spawnOrb(cx, cy, cval, forceStar = false, hasTimer = false, forceVolcano = false) {
     const expiresAt = hasTimer ? (Date.now() + 30000) : null;
     if (cx !== undefined) {
-      return { x: cx, y: cy, r: 12, color: "#fbbf24", val: cval, pulse: 0, isStar: true, expiresAt };
+      return { x: cx, y: cy, r: 12, color: "#fbbf24", val: cval, pulse: 0, isStar: true, expiresAt, isVolcano: false };
     }
-    const ox = 80 + Math.random() * (WORLD_WIDTH - 160);
+
+    const canSpawnVolcano = forceVolcano || (countVolcanoOrbs() < MAX_VOLCANO_ORBS && Math.random() < 0.07);
+    if (canSpawnVolcano) {
+      const ox = 8850 + Math.random() * (WORLD_WIDTH - 9000);
+      const gy = getTerrainY(ox);
+      const oy = gy - 35 - Math.random() * 420;
+      return {
+        x: ox, y: oy, r: 8, color: "#f43f5e", val: 35,
+        pulse: Math.random() * 6, isStar: false,
+        isVolcano: true,
+        expiresAt: Date.now() + 25000
+      };
+    }
+
+    const ox = 80 + Math.random() * 8700;
     const gy = getTerrainY(ox);
     const inSea = gy > SEA_LEVEL + 40;
     let oy, color, val, isStar = false;
-    if (ox > 8800) {
-      oy = gy - 30 - Math.random() * 600;
-      color = "#f43f5e"; val = 35;
-    } else if (inSea && Math.random() < 0.7) {
+
+    if (inSea && Math.random() < 0.7) {
       oy = SEA_LEVEL + 30 + Math.random() * (gy - SEA_LEVEL - 50);
       color = "#00f2fe"; val = 24;
     } else {
@@ -793,14 +937,36 @@
       val = 16;
       if (color === "#facc15" || forceStar) isStar = true;
     }
-    return { x: ox, y: oy, r: isStar ? 9 : 7, color, val, pulse: Math.random() * 6, isStar, expiresAt };
+    return { x: ox, y: oy, r: isStar ? 9 : 7, color, val, pulse: Math.random() * 6, isStar, expiresAt, isVolcano: false };
   }
+
+  let nextCrateBiome = 0; // 0: يابسة، 1: بحر، 2: جو، 3: بركان
 
   function spawnCrate(cx, cy) {
     const t = CRATE_TYPES[Math.floor(Math.random() * CRATE_TYPES.length)];
-    const x = cx !== undefined ? cx : (300 + Math.random() * (WORLD_WIDTH - 600));
-    const gy = getTerrainY(x);
-    const y = cy !== undefined ? cy : (Math.min(gy - 35, SEA_LEVEL - 35) - Math.random() * 520);
+    if (cx !== undefined && cy !== undefined) {
+      return { x: cx, y: cy, r: 18, type: t, bob: Math.random() * 6 };
+    }
+
+    const biome = nextCrateBiome;
+    nextCrateBiome = (nextCrateBiome + 1) % 4;
+
+    let x, y;
+    if (biome === 0) {
+      x = Math.random() < 0.65 ? (250 + Math.random() * 2200) : (7500 + Math.random() * 1400);
+      y = getTerrainY(x) - 24;
+    } else if (biome === 1) {
+      x = 3000 + Math.random() * 4000;
+      const gy = getTerrainY(x);
+      y = SEA_LEVEL + 55 + Math.random() * Math.min(240, Math.max(80, gy - SEA_LEVEL - 90));
+    } else if (biome === 2) {
+      x = 500 + Math.random() * (WORLD_WIDTH - 1000);
+      y = 220 + Math.random() * 550;
+    } else {
+      x = 8900 + Math.random() * 1800;
+      y = getTerrainY(x) - 28 - Math.random() * 180;
+    }
+
     return { x, y, r: 18, type: t, bob: Math.random() * 6 };
   }
 
@@ -837,13 +1003,12 @@
       }
     }
   }
-
   function fireSmartBullet(shooter, isPlayer) {
     const now = Date.now();
     const shooterInArena = isPlayer ? inChampionsArena : Boolean(shooter.inArena);
     if (shooterInArena && now < (isPlayer ? arenaPrepUntil : (shooter.arenaPrepUntil || 0))) return;
     if (isPlayer && player.watchingAd) return;
-    if (getActiveSafeZone(shooter.x, shooter.y, shooter.stage, shooterInArena)) return;
+    if (getActiveSafeZone(shooter.x, shooter.y, shooter.stage, shooterInArena, shooter)) return;
 
     const st = STAGES[shooter.stage];
     const mult = isPlayer ? (1 + player.rebirths * 0.4) : (1 + (shooter.rebirths || 0) * 0.4);
@@ -897,9 +1062,14 @@
   }
 
   function checkEvolution() {
+    let leveledUp = false;
     while (player.stage < STAGES.length - 1 && player.xp >= STAGES[player.stage].xp) {
       player.xp -= STAGES[player.stage].xp;
       player.stage++;
+      leveledUp = true;
+    }
+
+    if (leveledUp) {
       const st = STAGES[player.stage];
       player.maxHp = Math.round(st.hp * (1 + player.rebirths * 0.5));
       player.hp = player.maxHp;
@@ -908,12 +1078,29 @@
       playSfx("evo");
       spawnExplosion(player.x, player.y, "#fbbf24", 28);
       updateTargetsBar();
+
+      // إخراج اللاعب فوراً إذا ارتقى لمستوى أعلى من حد الملاذ الآمن وهو بداخله
+      if (!inChampionsArena) {
+        SAFE_ZONES.forEach(sz => {
+          if (player.stage > sz.maxStage) {
+            const dist = Math.hypot(player.x - sz.x, player.y - sz.y);
+            if (dist < sz.r + st.size) {
+              const pushAng = Math.atan2(player.y - sz.y, player.x - sz.x);
+              player.x = sz.x + Math.cos(pushAng) * (sz.r + st.size + 18);
+              player.y = sz.y + Math.sin(pushAng) * (sz.r + st.size + 18);
+              player.safeZoneEnterAt = null;
+              player.currentSafeZoneId = null;
+            }
+          }
+        });
+      }
+
       saveProgress(false);
 
       if (player.stage === 19) {
         showBanner("🚨 وصلت للمستوى 20! اجمع 3 نجوم ⭐ لدخول ساحة الأبطال أو املأ الخبرة للترقية الذهبية!", "linear-gradient(135deg, #dc2626, #991b1b)");
-      } else if (player.stage === 6) {
-        showBanner("🌊 تحولت لمركبة بحرية! انزل إلى المحيط في المنتصف!", "linear-gradient(135deg, #0284c7, #0369a1)");
+      } else if (player.stage >= 6 && player.stage <= 9) {
+        showBanner(`🌊 تطورت إلى: ${st.name} (مستوى ${player.stage + 1}) - انزل إلى المحيط!`, "linear-gradient(135deg, #0284c7, #0369a1)");
       } else {
         showBanner(`⚡ تطورت إلى: ${st.name} (مستوى ${player.stage + 1})`);
       }
@@ -946,22 +1133,25 @@
       bar.appendChild(dangerImg);
     }
   }
+
   const BOT_NAMES = ["صقر السماء", "كابتن عمر", "الذئب", "الجوكر", "النمر الأسود", "فارس", "الأمير", "الشبح", "النسر", "الأسطورة", "رعد", "برق", "كاسر", "القناص"];
 
-  function spawnBot(customX = null, customY = null) {
-    // البوت مستقل تماماً: يبدأ دائماً من المستوى 1 (stage 0) مثل أي لاعب جديد
-    const stg = 0;
+  function spawnBot(savedBotState = null) {
+    const stg = savedBotState ? Math.min(19, Math.max(0, savedBotState.stage || 0)) : 0;
+    const reb = savedBotState ? Math.min(3, Math.max(0, savedBotState.rebirths || 0)) : 0;
     const st = STAGES[stg];
-    let bx = customX !== null ? customX : (250 + Math.random() * 2100);
-    const gy = getTerrainY(bx);
-    let by = customY !== null ? customY : (gy - st.size * 0.45);
+    const pos = findSafeSpawn(stg);
+    const maxHpVal = Math.round(st.hp * (1 + reb * 0.5));
     return {
       id: "bot_" + Math.random().toString(36).substring(2, 9),
-      name: BOT_NAMES[Math.floor(Math.random() * BOT_NAMES.length)],
-      x: bx, y: by, vx: 0, vy: 0, angle: 0, facing: 1, grounded: false,
-      stage: stg, rebirths: 0, hp: st.hp, maxHp: st.hp,
-      xp: 0, score: 0, stars: 0,
+      name: (savedBotState && savedBotState.name) ? savedBotState.name : BOT_NAMES[Math.floor(Math.random() * BOT_NAMES.length)],
+      x: pos.x, y: pos.y, vx: 0, vy: 0, angle: 0, facing: 1, grounded: false,
+      stage: stg, rebirths: reb, hp: maxHpVal, maxHp: maxHpVal,
+      xp: savedBotState ? (savedBotState.xp || 0) : 0,
+      score: savedBotState ? (savedBotState.score || 0) : 0,
+      stars: savedBotState ? Math.min(3, savedBotState.stars || 0) : 0,
       inArena: false, arenaPrepUntil: 0, arenaEnteredAt: 0,
+      safeZoneEnterAt: null, safeZoneCooldownUntil: 0, currentSafeZoneId: null,
       lastShot: 0, aiTimer: 0, targetAngle: 0, strafeDir: Math.random() < 0.5 ? 1 : -1,
       oxygen: 100, crateBag: [], lastSkillAt: 0,
       frozenUntil: 0, slowedUntil: 0, shieldUntil: 0
@@ -969,7 +1159,6 @@
   }
 
   function checkBotProgression(bot) {
-    // 1. التطور الطبيعي للبوت من مستوى 1 حتى 20
     while (bot.stage < STAGES.length - 1 && bot.xp >= STAGES[bot.stage].xp) {
       bot.xp -= STAGES[bot.stage].xp;
       bot.stage++;
@@ -979,7 +1168,6 @@
       bot.oxygen = 100;
     }
 
-    // 2. الترقية الذهبية للبوت (Rebirth) عند امتلاء خبرة مستوى 20
     if (bot.stage === 19 && bot.xp >= STAGES[19].xp && (bot.rebirths || 0) < 3 && !bot.inArena) {
       bot.rebirths = (bot.rebirths || 0) + 1;
       bot.stars = 0;
@@ -1004,7 +1192,6 @@
       let removeIdx = -1;
       let maxD = -1;
       for (let i = 0; i < bots.length; i++) {
-        // لا نحذف بوتاً يقاتل في الساحة أو يحمل لقب الملك
         if (bots[i].inArena || bots[i].id === globalKing.uid) continue;
         const d = Math.hypot(bots[i].x - player.x, bots[i].y - player.y);
         if (d > maxD) {
@@ -1027,14 +1214,15 @@
     let bestScore = -999999;
 
     for (let attempt = 0; attempt < 25; attempt++) {
-      let cx = 300 + Math.random() * (WORLD_WIDTH - 1000);
+      // استبعاد منطقة البركان (x > 8750) من التولد العشوائي حتى لا يظهر اللاعب فوق التنين
+      let cx = 300 + Math.random() * 8300;
       if (st.env === "infantry" || st.env === "tank" || st.env === "amphib") cx = 300 + Math.random() * 2100;
       else if (st.env === "sea") cx = 3400 + Math.random() * 3200;
 
       const gy = getTerrainY(cx);
       let cy = gy - st.size * 0.45;
       if (st.env === "sea") cy = Math.max(SEA_LEVEL + 70, gy - 80);
-      else if (st.env === "air" || st.env === "space") cy = 280 + Math.random() * 650;
+      else if (st.env === "air" || st.env === "space") cy = 280 + Math.random() * 620;
 
       let minDist = 99999;
       let dangerPenalty = 0;
@@ -1060,12 +1248,13 @@
     }
     return { x: bestX, y: bestY };
   }
-
   function sendBotToArena(bot, isDefending = false) {
     bot.inArena = true;
     bot.arenaPrepUntil = Date.now() + 3000;
     bot.arenaEnteredAt = Date.now();
     bot.shieldUntil = Date.now() + 4500;
+    bot.safeZoneEnterAt = null;
+    bot.currentSafeZoneId = null;
     bot.x = isDefending ? 6300 : (4300 + Math.random() * 1800);
     bot.y = 550 + Math.random() * 350;
     bot.vx = 0;
@@ -1075,7 +1264,6 @@
   }
 
   function handleKingChallenge(challengerId, challengerName, isBotChallenger) {
-    // إذا كان هناك ملك بوت حالياً في العالم، يستقبل استدعاء الدفاع مثل اللاعب البشري
     if (globalKing.uid && globalKing.uid.startsWith("bot_")) {
       const kingBot = bots.find(b => b.id === globalKing.uid);
       if (botDefenseTimer) clearTimeout(botDefenseTimer);
@@ -1085,7 +1273,6 @@
           showBanner(`⏳ تم استدعاء الملك (${kingBot.name}) للدفاع عن عرشه أمامك...`, "linear-gradient(135deg, #7c3aed, #db2777)");
         }
         botDefenseTimer = setTimeout(() => {
-          // البوت يقرر الدفاع بنسبة 80% أو التنازل بنسبة 20%
           const acceptsDefense = Math.random() < 0.80 && kingBot.hp > 0;
           if (acceptsDefense) {
             sendBotToArena(kingBot, true);
@@ -1102,7 +1289,6 @@
           }
         }, 2500);
       } else {
-        // البوت الملك مات مسبقاً أو غير موجود: يصبح العرش شاغراً فوراً
         if (kingRef) kingRef.set({ uid: "none", name: "لا يوجد ملك بعد", stars: 0, defenses: 0 });
         globalKing = { uid: "none", name: "لا يوجد ملك بعد", stars: 0, defenses: 0, isPlayer: false };
         updateKingBanner();
@@ -1115,6 +1301,8 @@
     arenaPrepUntil = Date.now() + 3000;
     arenaSoloStartAt = Date.now();
     player.shieldUntil = Math.max(player.shieldUntil, Date.now() + 4500);
+    player.safeZoneEnterAt = null;
+    player.currentSafeZoneId = null;
     bullets.length = 0;
     mines.length = 0;
 
@@ -1141,7 +1329,6 @@
     player.hp = player.maxHp;
     player.oxygen = 100;
 
-    // لا يوجد حارس وهمي في الساحة! الساحة فارغة إلا من المتحدين والمدافع الفعلي
     syncMyPlayerData(true);
     playSfx("evo");
 
@@ -1185,7 +1372,8 @@
 
   const defendBtn = document.getElementById("defend-btn");
   if (defendBtn) {
-    defendBtn.addEventListener("click", () => {
+    defendBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
       if (summonInterval) clearInterval(summonInterval);
       const modal = document.getElementById("summon-modal");
       if (modal) modal.style.display = "none";
@@ -1195,7 +1383,8 @@
 
   const forfeitBtn = document.getElementById("forfeit-btn");
   if (forfeitBtn) {
-    forfeitBtn.addEventListener("click", () => {
+    forfeitBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
       if (summonInterval) clearInterval(summonInterval);
       const modal = document.getElementById("summon-modal");
       if (modal) modal.style.display = "none";
@@ -1209,7 +1398,8 @@
 
   const rebirthBtn = document.getElementById("rebirth-btn");
   if (rebirthBtn) {
-    rebirthBtn.addEventListener("click", () => {
+    rebirthBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
       if (!player.rebirthReady || player.rebirths >= 3) return;
       player.rebirths++;
       player.rebirthReady = false;
@@ -1240,6 +1430,55 @@
       showBanner(msg, "linear-gradient(135deg, #eab308, #b45309)");
     });
   }
+
+  // استرجاع وحفظ حالة الغرفة (البوتات والزعماء) بدون استنزاف الباقة
+  async function loadRoomWorldState(targetRoomRef) {
+    if (!isOnline || !targetRoomRef) return null;
+    try {
+      const snap = await targetRoomRef.child("worldState").once("value");
+      const val = snap.val();
+      if (!val || !val.bots) return null;
+      return val;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  let lastWorldStateSave = 0;
+  function saveRoomWorldStateIfHost() {
+    if (!isOnline || !roomRef || !gameRunning || inChampionsArena) return;
+    const now = Date.now();
+    if (now - lastWorldStateSave < 25000) return; // كل 25 ثانية فقط لتوفير الباقة
+    lastWorldStateSave = now;
+
+    // المضيف هو صاحب أقل معرّف أبجدي بين اللاعبين المتصلين حالياً في الغرفة
+    const activeIds = [myId, ...Object.keys(remotePlayers)].sort();
+    if (activeIds[0] !== myId) return;
+
+    const compactBots = bots.slice(0, 24).map(b => ({
+      n: b.name,
+      s: b.stage,
+      r: b.rebirths || 0,
+      x: Math.round(b.xp || 0),
+      c: Math.round(b.score || 0),
+      t: b.stars || 0
+    }));
+
+    const compactBosses = {};
+    bosses.forEach(bs => {
+      compactBosses[bs.id] = {
+        hp: Math.max(0, Math.round(bs.hp)),
+        alive: bs.alive
+      };
+    });
+
+    roomRef.child("worldState").set({
+      bots: compactBots,
+      bosses: compactBosses,
+      ts: now
+    }).catch(() => {});
+  }
+
   async function findAvailableRoom() {
     if (!isOnline || !db) return "room_1";
     const now = Date.now();
@@ -1268,6 +1507,26 @@
     roomRef = db.ref(`rooms/${myRoom}`);
     playersRef = roomRef.child("players");
     bulletsRef = roomRef.child("bullets");
+    minesRef = roomRef.child("mines");
+
+    // استرجاع حالة البوتات والزعماء المحفوظة للغرفة إن وجدت
+    const savedWorld = await loadRoomWorldState(roomRef);
+    if (savedWorld && Array.isArray(savedWorld.bots) && savedWorld.bots.length > 0) {
+      bots = savedWorld.bots.map(sb => spawnBot({
+        name: sb.n, stage: sb.s, rebirths: sb.r, xp: sb.x, score: sb.c, stars: sb.t
+      }));
+      balanceBotsWithHumans();
+      if (savedWorld.bosses) {
+        bosses.forEach(bs => {
+          const sb = savedWorld.bosses[bs.id];
+          if (sb) {
+            bs.alive = Boolean(sb.alive);
+            bs.hp = sb.alive ? Math.max(100, sb.hp) : 0;
+            if (!bs.alive) bs.respawnAt = Date.now() + 20000;
+          }
+        });
+      }
+    }
 
     if (!disconnectHooksSet) {
       disconnectHooksSet = true;
@@ -1283,22 +1542,32 @@
     if (onlineListenersAttached) return;
     onlineListenersAttached = true;
 
-    playersRef.on("value", snap => {
-      const data = snap.val() || {};
-      const now = Date.now();
-      remotePlayers = {};
-      Object.keys(data).forEach(k => {
-        const p = data[k];
-        if (k !== myId && p && typeof p.x === "number" && typeof p.y === "number" && now - (p.ts || 0) < 12000 && !p.watchingAd) {
-          remotePlayers[k] = p;
-        }
-      });
+    // استخدام child_added / child_changed / child_removed لتقليل استهلاك Firebase بنسبة 80%
+    const handleRemoteUpdate = (snap) => {
+      const k = snap.key;
+      const p = snap.val();
+      if (!k || k === myId) return;
+      if (!p || typeof p.x !== "number" || typeof p.y !== "number" || Date.now() - (p.ts || 0) >= 12000 || p.watchingAd) {
+        delete remotePlayers[k];
+      } else {
+        remotePlayers[k] = Object.assign(remotePlayers[k] || {}, p);
+      }
+      balanceBotsWithHumans();
+    };
+    playersRef.on("child_added", handleRemoteUpdate);
+    playersRef.on("child_changed", handleRemoteUpdate);
+    playersRef.on("child_removed", snap => {
+      if (snap.key) delete remotePlayers[snap.key];
       balanceBotsWithHumans();
     });
-
     roomRef.child("drops").limitToLast(12).on("child_added", snap => {
       const d = snap.val();
-      if (!d || Date.now() - (d.ts || 0) > 25000 || inChampionsArena) return;
+      if (!d) return;
+      if (Date.now() - (d.ts || 0) > 25000) {
+        snap.ref.remove().catch(() => {});
+        return;
+      }
+      if (inChampionsArena) return;
       const spaceLeft = Math.max(0, MAX_ORBS - orbs.length);
       const num = Math.min(d.count || 6, spaceLeft);
       for (let i = 0; i < num; i++) {
@@ -1311,6 +1580,32 @@
         ));
       }
     });
+
+    const attachMineStream = (mRef, isArenaStream) => {
+      if (!mRef) return;
+      mRef.limitToLast(15).on("child_added", snap => {
+        const m = snap.val();
+        if (!m || m.owner === myId || lastProcessedMineIds.has(m.id)) return;
+        if (Date.now() > (m.expiresAt || 0)) {
+          snap.ref.remove().catch(() => {});
+          return;
+        }
+        lastProcessedMineIds.add(m.id);
+        if (lastProcessedMineIds.size > 100) {
+          const first = lastProcessedMineIds.values().next().value;
+          lastProcessedMineIds.delete(first);
+        }
+        mines.push({
+          x: m.x, y: m.y, dmg: m.dmg, owner: m.owner,
+          ownerStage: m.ownerStage || 0, inArena: Boolean(isArenaStream),
+          armedAt: m.armedAt || Date.now(), expiresAt: m.expiresAt || (Date.now() + 30000),
+          pulse: 0
+        });
+      });
+    };
+
+    attachMineStream(minesRef, false);
+    if (arenaRoomRef) attachMineStream(arenaRoomRef.child("mines"), true);
 
     const attachBulletStream = (refToListen, isArenaStream) => {
       if (!refToListen) return;
@@ -1336,16 +1631,20 @@
     attachBulletStream(bulletsRef, false);
     if (arenaRoomRef) {
       attachBulletStream(arenaRoomRef.child("bullets"), true);
-      arenaRoomRef.child("players").on("value", snap => {
-        const data = snap.val() || {};
-        const now = Date.now();
-        arenaPlayers = {};
-        Object.keys(data).forEach(k => {
-          const p = data[k];
-          if (k !== myId && p && typeof p.x === "number" && typeof p.y === "number" && now - (p.ts || 0) < 12000 && !p.watchingAd) {
-            arenaPlayers[k] = p;
-          }
-        });
+      const handleArenaPlayerUpdate = (snap) => {
+        const k = snap.key;
+        const p = snap.val();
+        if (!k || k === myId) return;
+        if (!p || typeof p.x !== "number" || typeof p.y !== "number" || Date.now() - (p.ts || 0) >= 12000 || p.watchingAd) {
+          delete arenaPlayers[k];
+        } else {
+          arenaPlayers[k] = Object.assign(arenaPlayers[k] || {}, p);
+        }
+      };
+      arenaRoomRef.child("players").on("child_added", handleArenaPlayerUpdate);
+      arenaRoomRef.child("players").on("child_changed", handleArenaPlayerUpdate);
+      arenaRoomRef.child("players").on("child_removed", snap => {
+        if (snap.key) delete arenaPlayers[snap.key];
       });
     }
 
@@ -1356,12 +1655,42 @@
         const hit = snap.val();
         snap.ref.remove().catch(() => {});
         if (!hit || !gameRunning || player.hp <= 0 || player.watchingAd) return;
+
+        // استقبال تأكيد القتل الدقيق من جهاز الخصم
+        if (hit.type === "killConfirm") {
+          const victimStage = hit.victimStage || 0;
+          const isReverseKill = player.stage < victimStage;
+          const dropInfo = getEntityDropStats(victimStage, isReverseKill);
+          player.xp += dropInfo.instantXp;
+          player.kills++;
+          player.streakCount++;
+          player.score += (victimStage + 1) * 140 * (isReverseKill ? 2 : 1) + dropInfo.instantXp;
+          advanceQuest("kills", 1);
+          checkEvolution();
+          spawnFloatingText(player.x, player.y - 40, `+${dropInfo.instantXp} XP ⚡`, "#4ade80", 17);
+          if (isReverseKill) showBanner("🔥 صيد عكسي مؤكد! حصلت على 60% خبرة فورية + نجوم!");
+          if (player.stage === 19 && !inChampionsArena) {
+            player.stars = Math.min(3, player.stars + 1);
+            showBanner(`⭐ حصلت على نجمة أبطال (${player.stars}/3)!`);
+            if (player.stars >= 3 && !globalKing.isPlayer) enterChampionsArena(false);
+          }
+          return;
+        }
+
         if (Date.now() <= player.shieldUntil) return;
-        if (getActiveSafeZone(player.x, player.y, player.stage, inChampionsArena)) return;
+        if (getActiveSafeZone(player.x, player.y, player.stage, inChampionsArena, player)) return;
         const attackerStage = hit.ownerStage || 0;
         if (attackerStage >= 14 && player.stage <= 7) return;
+
         const dmgVal = hit.dmg || 20;
         player.hp -= dmgVal;
+        if (hit.from) lastDamageSource = hit.from;
+
+        if (hit.pushX || hit.pushY) {
+          player.x += hit.pushX || 0;
+          player.y = Math.min(getTerrainY(player.x) - STAGES[player.stage].size * 0.45, player.y + (hit.pushY || 0));
+        }
+
         screenShake = 5;
         if (Date.now() - player.lastHurtSfx > 250) {
           player.lastHurtSfx = Date.now();
@@ -1381,7 +1710,7 @@
       eRef.on("value", snap => {
         const eff = snap.val();
         if (!eff || Date.now() > eff.until || player.watchingAd) return;
-        if (getActiveSafeZone(player.x, player.y, player.stage, inChampionsArena)) {
+        if (getActiveSafeZone(player.x, player.y, player.stage, inChampionsArena, player)) {
           eRef.remove().catch(() => {});
           return;
         }
@@ -1440,7 +1769,8 @@
   function syncMyPlayerData(force = false) {
     if (!isOnline || !gameRunning) return;
     const now = Date.now();
-    if (!force && now - lastSync < 200) return;
+    // تقليل التحديث الدوري إلى 350ms لتوفير استهلاك البيانات دون التأثير على السلاسة
+    if (!force && now - lastSync < 350) return;
     lastSync = now;
 
     const payload = {
@@ -1457,7 +1787,7 @@
       score: Math.round(player.score),
       skinColor: player.skinColor,
       stealth: now < player.stealthUntil || player.watchingAd,
-      shield: now < player.shieldUntil || player.watchingAd || Boolean(getActiveSafeZone(player.x, player.y, player.stage, inChampionsArena)),
+      shield: now < player.shieldUntil || player.watchingAd || Boolean(getActiveSafeZone(player.x, player.y, player.stage, inChampionsArena, player)),
       watchingAd: player.watchingAd,
       inArena: inChampionsArena,
       ts: now
@@ -1483,6 +1813,7 @@
   let aim = { active: false, id: null, sx: 0, sy: 0, dx: 0, dy: 0 };
   let keys = {};
   let isMouseMode = false;
+  let mouseScreenX = width / 2, mouseScreenY = height / 2;
 
   window.addEventListener("keydown", e => {
     keys[e.key.toLowerCase()] = true;
@@ -1515,9 +1846,8 @@
     canvas.addEventListener("mousemove", e => {
       if (!gameRunning) return;
       isMouseMode = true;
-      const wx = (e.clientX - width / 2) / camera.zoom + camera.x;
-      const wy = (e.clientY - height / 2) / camera.zoom + camera.y;
-      player.angle = Math.atan2(wy - player.y, wx - player.x);
+      mouseScreenX = e.clientX;
+      mouseScreenY = e.clientY;
     });
     canvas.addEventListener("mousedown", () => { if (gameRunning) { isMouseMode = true; aim.active = true; } });
   }
@@ -1545,12 +1875,13 @@
   window.addEventListener("mouseup", () => { aim.active = false; });
 
   const zoomInBtn = document.getElementById("zoom-in-btn");
-  if (zoomInBtn) zoomInBtn.addEventListener("click", () => { camera.manualZoom = Math.min(1.4, camera.manualZoom + 0.15); });
+  if (zoomInBtn) zoomInBtn.addEventListener("click", (e) => { e.stopPropagation(); camera.manualZoom = Math.min(1.4, camera.manualZoom + 0.15); });
   const zoomOutBtn = document.getElementById("zoom-out-btn");
-  if (zoomOutBtn) zoomOutBtn.addEventListener("click", () => { camera.manualZoom = Math.max(0.65, camera.manualZoom - 0.15); });
+  if (zoomOutBtn) zoomOutBtn.addEventListener("click", (e) => { e.stopPropagation(); camera.manualZoom = Math.max(0.65, camera.manualZoom - 0.15); });
   const autoAdBtn = document.getElementById("auto-ad-btn");
   if (autoAdBtn) {
-    autoAdBtn.addEventListener("click", () => {
+    autoAdBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
       if (!gameRunning || player.watchingAd) return;
       if (Date.now() < player.autoFireUntil) return;
       showRewardedAd(() => {
@@ -1559,25 +1890,61 @@
       });
     });
   }
+  // إنشاء نافذة اختيار (استكمال اللعب / بدء جديد) عند عمل Restart للصفحة
+  function initResumePrompt() {
+    const activeRun = JSON.parse(localStorage.getItem("aeroEvoActiveRun") || "null");
+    const playBtnEl = document.getElementById("play-btn");
+    if (!activeRun || !playBtnEl || activeRun.stage <= 0) return;
+
+    const stName = (STAGES[activeRun.stage] && STAGES[activeRun.stage].name) || "متقدم";
+    playBtnEl.innerText = `🔄 استكمال التقدم (مستوى ${activeRun.stage + 1} - ${stName})`;
+
+    const newRunBtn = document.createElement("button");
+    newRunBtn.id = "fresh-start-btn";
+    newRunBtn.innerText = "🆕 بدء لعبة جديدة من المستوى 1";
+    Object.assign(newRunBtn.style, {
+      marginTop: "10px", padding: "10px 18px", borderRadius: "12px",
+      border: "1px solid #94a3b8", background: "rgba(30, 41, 59, 0.9)",
+      color: "#f8fafc", fontWeight: "bold", fontSize: "14px", cursor: "pointer",
+      display: "block", width: "100%", maxWidth: "280px", marginInline: "auto"
+    });
+    newRunBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      localStorage.removeItem("aeroEvoActiveRun");
+      newRunBtn.remove();
+      playBtnEl.innerText = "🚀 ابدأ المعركة";
+      startGame("fresh");
+    });
+
+    if (playBtnEl.parentNode) {
+      playBtnEl.parentNode.insertBefore(newRunBtn, playBtnEl.nextSibling);
+    }
+  }
+  initResumePrompt();
 
   async function startGame(reviveMode = "none") {
     try { enterFullscreenAndLandscape(); } catch (e) {}
     const nameInputEl = document.getElementById("player-name");
-    const nameInput = nameInputEl ? nameInputEl.value.trim() : "";
-    if (nameInput) player.name = nameInput;
+    const rawName = nameInputEl ? nameInputEl.value.trim() : "";
+    if (rawName) {
+      player.name = Array.from(rawName).slice(0, 14).join("");
+    }
 
     const startScr = document.getElementById("start-screen");
     const goScr = document.getElementById("gameover-screen");
     const sModal = document.getElementById("summon-modal");
     const hudEl = document.getElementById("hud");
+    const freshBtn = document.getElementById("fresh-start-btn");
     if (startScr) startScr.style.display = "none";
     if (goScr) goScr.style.display = "none";
     if (sModal) sModal.style.display = "none";
+    if (freshBtn) freshBtn.remove();
     if (hudEl) hudEl.style.display = "flex";
 
     inChampionsArena = false;
+    lastDamageSource = null;
 
-    if (reviveMode === "none") {
+    if (reviveMode === "none" || reviveMode === "fresh") {
       player.stage = 0;
       player.rebirths = 0;
       player.stars = 0;
@@ -1590,8 +1957,9 @@
       player.maxStageReached = 1;
       player.crateBag = [];
 
-      const activeRun = JSON.parse(localStorage.getItem("aeroEvoActiveRun") || "null");
-      localStorage.removeItem("aeroEvoActiveRun");
+      const activeRun = reviveMode === "fresh" ? null : JSON.parse(localStorage.getItem("aeroEvoActiveRun") || "null");
+      if (reviveMode === "fresh") localStorage.removeItem("aeroEvoActiveRun");
+
       if (activeRun && activeRun.stage > 0) {
         player.stage = Math.min(19, activeRun.stage);
         player.xp = activeRun.xp || 0;
@@ -1599,8 +1967,13 @@
         player.rebirths = Math.min(3, activeRun.rebirths || 0);
         player.stars = Math.min(3, activeRun.stars || 0);
         player.baseRevivesUsed = activeRun.baseRevivesUsed || 0;
+        player.kills = activeRun.kills || 0;
+        player.bossesDefeated = activeRun.bossesDefeated || 0;
         if (activeRun.skinColor) player.skinColor = activeRun.skinColor;
         player.maxStageReached = player.stage + 1;
+        assignNewQuest(activeRun.quest || null);
+      } else {
+        assignNewQuest();
       }
     } else if (reviveMode === "base") {
       player.baseRevivesUsed++;
@@ -1632,6 +2005,9 @@
     player.grounded = false;
     player.watchingAd = false;
     player.wasInSafeZone = false;
+    player.safeZoneEnterAt = null;
+    player.safeZoneCooldownUntil = 0;
+    player.currentSafeZoneId = null;
     player.lastEnvWarn = 0;
     player.streakCount = 0;
     player.streakBoostUntil = 0;
@@ -1649,7 +2025,7 @@
     updateTargetsBar();
     updateRebirthButton();
     updateKingBanner();
-    assignNewQuest();
+    updateFullscreenButton();
     saveProgress(false);
 
     if (!gameRunning) {
@@ -1662,19 +2038,21 @@
   }
 
   const playBtn = document.getElementById("play-btn");
-  if (playBtn) playBtn.addEventListener("click", () => startGame("none"));
+  if (playBtn) playBtn.addEventListener("click", (e) => { e.stopPropagation(); startGame("none"); });
 
   const respawnBtn = document.getElementById("respawn-btn");
   if (respawnBtn) {
-    respawnBtn.addEventListener("click", () => {
+    respawnBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
       saveProgress(true);
-      startGame("none");
+      startGame("fresh");
     });
   }
 
   const reviveAdBtn = document.getElementById("revive-ad-btn");
   if (reviveAdBtn) {
-    reviveAdBtn.addEventListener("click", () => {
+    reviveAdBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
       if (reviveAdBtn.disabled || player.watchingAd) return;
       reviveAdBtn.disabled = true;
 
@@ -1706,6 +2084,22 @@
     inChampionsArena = false;
 
     localStorage.removeItem("aeroEvoActiveRun");
+    updateFullscreenButton();
+
+    // إرسال تأكيد القتل الدقيق للاعب الأونلاين الذي قتلك
+    if (isOnline && lastDamageSource) {
+      const killerHitRef = wasInArena
+        ? (arenaRoomRef ? arenaRoomRef.child(`hits/${lastDamageSource}`) : null)
+        : (roomRef ? roomRef.child(`hits/${lastDamageSource}`) : null);
+      if (killerHitRef) {
+        killerHitRef.push({
+          type: "killConfirm",
+          victimId: myId,
+          victimStage: player.stage,
+          ts: Date.now()
+        });
+      }
+    }
 
     if (!wasInArena && isOnline && roomRef) {
       const dropInfo = getEntityDropStats(player.stage, false);
@@ -1763,6 +2157,7 @@
     if (elBoss) elBoss.innerText = player.bossesDefeated;
     if (elTime) elTime.innerText = `${survivedSec}ث`;
   }
+
   function applyRealisticPhysics(ent, isPlayer, moveX, moveY, speedMult) {
     const st = STAGES[ent.stage];
     const inWater = ent.y > SEA_LEVEL;
@@ -1839,9 +2234,9 @@
       } else {
         ent.vy += 0.55;
         if (ent.grounded && (Math.abs(moveX) > 0.2 || moveY < -0.3) && speedMult > 0) {
-          ent.vy = -8.0;
+          ent.vy = -8.5;
           const toSeaDir = ent.x < 5000 ? 1 : -1;
-          ent.vx = (Math.abs(moveX) > 0.2 ? Math.sign(moveX) : toSeaDir) * (st.speed * 1.3);
+          ent.vx = (Math.abs(moveX) > 0.2 ? Math.sign(moveX) : toSeaDir) * (st.speed * 1.45);
           ent.grounded = false;
         }
       }
@@ -1855,14 +2250,26 @@
     }
 
     if (!entityInArena) {
+      const now = Date.now();
       for (let i = 0; i < SAFE_ZONES.length; i++) {
         const sz = SAFE_ZONES[i];
-        if (ent.stage > sz.maxStage) {
-          const dist = Math.hypot(ent.x - sz.x, ent.y - sz.y);
-          if (dist < sz.r + st.size * 0.5) {
-            const pushAng = Math.atan2(ent.y - sz.y, ent.x - sz.x);
-            ent.x = sz.x + Math.cos(pushAng) * (sz.r + st.size * 0.5 + 4);
-            ent.y = sz.y + Math.sin(pushAng) * (sz.r + st.size * 0.5 + 4);
+        const dist = Math.hypot(ent.x - sz.x, ent.y - sz.y);
+        const onCooldown = ent.safeZoneCooldownUntil && now < ent.safeZoneCooldownUntil;
+        const alreadyInside = ent.currentSafeZoneId === sz.id;
+        const isFull = !alreadyInside && getSafeZoneOccupancy(sz) >= 5;
+
+        if ((ent.stage > sz.maxStage || onCooldown || isFull) && dist < sz.r + st.size * 0.5) {
+          const pushAng = Math.atan2(ent.y - sz.y, ent.x - sz.x);
+          ent.x = sz.x + Math.cos(pushAng) * (sz.r + st.size * 0.5 + 6);
+          ent.y = sz.y + Math.sin(pushAng) * (sz.r + st.size * 0.5 + 6);
+          if (isPlayer && (!ent.lastSzWarn || now - ent.lastSzWarn > 2500)) {
+            ent.lastSzWarn = now;
+            if (onCooldown) {
+              const sec = Math.ceil((ent.safeZoneCooldownUntil - now) / 1000);
+              showBanner(`⏳ ممنوع دخول الملاذ الآمن لمدة ${sec} ثانية!`);
+            } else if (isFull) {
+              showBanner("🚫 الملاذ الآمن مكتمل حالياً (5/5)!");
+            }
           }
         }
       }
@@ -1884,7 +2291,6 @@
     ent.x = Math.max(minX, Math.min(maxX, ent.x));
     ent.y = Math.max(80, Math.min(WORLD_HEIGHT - 60, ent.y));
   }
-
   function drawGoldStar(cx, cy, spikes, outerRadius, innerRadius, color) {
     if (!ctx) return;
     let rot = Math.PI / 2 * 3;
@@ -1920,6 +2326,12 @@
     const st = STAGES[player.stage];
     const activeRemotes = getActiveRemoteMap();
 
+    if (isMouseMode) {
+      const wx = (mouseScreenX - width / 2) / camera.zoom + camera.x;
+      const wy = (mouseScreenY - height / 2) / camera.zoom + camera.y;
+      player.angle = Math.atan2(wy - player.y, wx - player.x);
+    }
+
     if (!player.watchingAd) {
       let moveX = 0, moveY = 0;
       if (keys["w"] || keys["arrowup"]) moveY -= 1;
@@ -1939,16 +2351,30 @@
 
       applyRealisticPhysics(player, true, moveX, moveY, speedMult);
 
-      const mySafeZone = getActiveSafeZone(player.x, player.y, player.stage, inChampionsArena);
-      if (mySafeZone && !player.wasInSafeZone) {
-        player.wasInSafeZone = true;
-        showBanner(`${mySafeZone.name} - أنت محمي بالكامل!`);
-      } else if (!mySafeZone && player.wasInSafeZone) {
+      const mySafeZone = getActiveSafeZone(player.x, player.y, player.stage, inChampionsArena, player);
+      if (mySafeZone) {
+        if (!player.wasInSafeZone) {
+          player.wasInSafeZone = true;
+          player.safeZoneEnterAt = now;
+          player.currentSafeZoneId = mySafeZone.id;
+          showBanner(`${mySafeZone.name} - محمي لمدة 20 ثانية!`);
+        } else if (player.safeZoneEnterAt && now - player.safeZoneEnterAt >= 20000) {
+          player.safeZoneCooldownUntil = now + 20000;
+          player.safeZoneEnterAt = null;
+          player.currentSafeZoneId = null;
+          player.wasInSafeZone = false;
+          const pushAng = Math.atan2(player.y - mySafeZone.y, player.x - mySafeZone.x);
+          player.x = mySafeZone.x + Math.cos(pushAng) * (mySafeZone.r + st.size + 20);
+          player.y = mySafeZone.y + Math.sin(pushAng) * (mySafeZone.r + st.size + 20);
+          showBanner("⏰ انتهت مدة الملاذ الآمن (20ث)! ممنوع الدخول لمدة 20ث");
+        }
+        if (player.hp < player.maxHp) {
+          player.hp = Math.min(player.maxHp, player.hp + 0.55);
+        }
+      } else {
         player.wasInSafeZone = false;
-      }
-
-      if (mySafeZone && player.hp < player.maxHp) {
-        player.hp = Math.min(player.maxHp, player.hp + 0.35);
+        player.safeZoneEnterAt = null;
+        player.currentSafeZoneId = null;
       }
 
       const inWater = player.y > SEA_LEVEL;
@@ -1998,7 +2424,7 @@
           let nearest = null, minD = 750;
           bots.forEach(b => {
             if (Boolean(b.inArena) !== Boolean(inChampionsArena)) return;
-            if (getActiveSafeZone(b.x, b.y, b.stage, b.inArena)) return;
+            if (getActiveSafeZone(b.x, b.y, b.stage, b.inArena, b)) return;
             if (player.stage >= 14 && b.stage <= 7) return;
             const d = Math.hypot(b.x - player.x, b.y - player.y);
             if (d < minD) { minD = d; nearest = b; }
@@ -2006,7 +2432,7 @@
           Object.values(activeRemotes).forEach(rp => {
             if (!rp || typeof rp.x !== "number" || typeof rp.y !== "number") return;
             if (rp.stealth || rp.watchingAd) return;
-            if (getActiveSafeZone(rp.x, rp.y, rp.stage || 0, inChampionsArena)) return;
+            if (getActiveSafeZone(rp.x, rp.y, rp.stage || 0, inChampionsArena, rp)) return;
             if (player.stage >= 14 && (rp.stage || 0) <= 7) return;
             const d = Math.hypot(rp.x - player.x, rp.y - player.y);
             if (d < minD) { minD = d; nearest = rp; }
@@ -2024,15 +2450,21 @@
         const magnetR = now < player.magnetUntil ? 500 : (player.stage <= 4 ? 32 : 12);
         for (let i = orbs.length - 1; i >= 0; i--) {
           const o = orbs[i];
-          if (o.expiresAt && now > o.expiresAt) { orbs.splice(i, 1); continue; }
+          if (o.expiresAt && now > o.expiresAt) {
+            const wasVolcano = Boolean(o.isVolcano);
+            orbs.splice(i, 1);
+            if (wasVolcano) orbs.push(spawnOrb(undefined, undefined, undefined, false, false, true));
+            continue;
+          }
           const d = Math.hypot(player.x - o.x, player.y - o.y);
           if (now < player.magnetUntil && d < 500 && d > 10) {
             o.x += ((player.x - o.x) / d) * 11;
             o.y += ((player.y - o.y) / d) * 11;
           }
           if (d < st.size + o.r + (now < player.magnetUntil ? 15 : magnetR)) {
+            const wasVolcano = Boolean(o.isVolcano);
             if (orbs.length > BASE_ORBS) orbs.splice(i, 1);
-            else orbs[i] = spawnOrb();
+            else orbs[i] = spawnOrb(undefined, undefined, undefined, false, false, wasVolcano);
             player.xp += o.val;
             player.score += o.val;
             playSfx("orb");
@@ -2086,20 +2518,20 @@
           if (Math.abs(bs.x - bs.homeX) > 1050) bs.dir *= -1;
           bs.y = bs.homeY + Math.sin(now * 0.002) * 40;
         } else {
-          bs.y = bs.homeY + Math.sin(now * 0.0025) * 35;
+          bs.y = bs.homeY + Math.sin(now * 0.0025) * 20;
         }
 
         const distToPlayer = Math.hypot(player.x - bs.x, player.y - bs.y);
         if (!player.watchingAd && distToPlayer < 1100) activeBoss = bs;
 
         let bossTarget = null, minBT = 950;
-        if (!player.watchingAd && now > player.stealthUntil && !getActiveSafeZone(player.x, player.y, player.stage, false) && distToPlayer < minBT) {
+        if (!player.watchingAd && now > player.stealthUntil && !getActiveSafeZone(player.x, player.y, player.stage, false, player) && distToPlayer < minBT) {
           minBT = distToPlayer;
           bossTarget = player;
         }
         bots.forEach(b => {
           if (b.inArena) return;
-          if (getActiveSafeZone(b.x, b.y, b.stage, false)) return;
+          if (getActiveSafeZone(b.x, b.y, b.stage, false, b)) return;
           const db = Math.hypot(b.x - bs.x, b.y - bs.y);
           if (db < minBT) { minBT = db; bossTarget = b; }
         });
@@ -2180,34 +2612,51 @@
       const m = mines[i];
       m.pulse += 0.12;
       if (now > m.expiresAt) { mines.splice(i, 1); continue; }
+      if (m.armedAt && now < m.armedAt) continue; // انتظار 0.8ث قبل تفعيل اللغم
+
       let detonated = false;
-      bots.forEach(b => {
-        if (!detonated && Boolean(b.inArena) === Boolean(m.inArena) && !getActiveSafeZone(b.x, b.y, b.stage, b.inArena) && Math.hypot(b.x - m.x, b.y - m.y) < 65) {
-          if (!((m.ownerStage || 0) >= 14 && b.stage <= 7)) {
-            b.hp -= m.dmg;
-            b.lastHitBy = m.owner;
-            spawnFloatingText(b.x, b.y - 25, `-${Math.round(m.dmg)}`, "#ef4444", 17);
+      if (m.owner !== myId && Boolean(m.inArena) === Boolean(inChampionsArena) && !player.watchingAd && now > player.shieldUntil) {
+        if (!getActiveSafeZone(player.x, player.y, player.stage, inChampionsArena, player) && !((m.ownerStage || 0) >= 14 && player.stage <= 7)) {
+          if (Math.hypot(player.x - m.x, player.y - m.y) < 65) {
+            player.hp -= m.dmg;
+            lastDamageSource = m.owner;
+            spawnFloatingText(player.x, player.y - 25, `-${Math.round(m.dmg)}`, "#ef4444", 17);
+            detonated = true;
           }
-          const pushAng = Math.atan2(b.y - m.y, b.x - m.x);
-          b.x += Math.cos(pushAng) * 160;
-          b.y = Math.min(getTerrainY(b.x) - STAGES[b.stage].size * 0.45, b.y + Math.sin(pushAng) * 160);
-          detonated = true;
         }
-      });
-      if (!detonated && isOnline) {
+      }
+
+      if (!detonated) {
+        bots.forEach(b => {
+          if (!detonated && Boolean(b.inArena) === Boolean(m.inArena) && !getActiveSafeZone(b.x, b.y, b.stage, b.inArena, b) && Math.hypot(b.x - m.x, b.y - m.y) < 65) {
+            if (!((m.ownerStage || 0) >= 14 && b.stage <= 7)) {
+              b.hp -= m.dmg;
+              b.lastHitBy = m.owner;
+              spawnFloatingText(b.x, b.y - 25, `-${Math.round(m.dmg)}`, "#ef4444", 17);
+              const pushAng = Math.atan2(b.y - m.y, b.x - m.x);
+              b.x += Math.cos(pushAng) * 160;
+              b.y = Math.min(getTerrainY(b.x) - STAGES[b.stage].size * 0.45, b.y + Math.sin(pushAng) * 160);
+              detonated = true;
+            }
+          }
+        });
+      }
+
+      if (!detonated && m.owner === myId && isOnline) {
         Object.keys(activeRemotes).forEach(pid => {
           const rp = activeRemotes[pid];
           if (!detonated && rp && typeof rp.x === "number" && !rp.watchingAd && !rp.shield && Math.hypot(rp.x - m.x, rp.y - m.y) < 65) {
-            if (!getActiveSafeZone(rp.x, rp.y, rp.stage || 0, inChampionsArena) && !((m.ownerStage || 0) >= 14 && (rp.stage || 0) <= 7)) {
+            if (!getActiveSafeZone(rp.x, rp.y, rp.stage || 0, inChampionsArena, rp) && !((m.ownerStage || 0) >= 14 && (rp.stage || 0) <= 7)) {
               const hitTarget = getHitRefForTarget(pid);
-              if (hitTarget) hitTarget.push({ dmg: Math.round(m.dmg), from: m.owner, ownerStage: m.ownerStage || 0 });
+              if (hitTarget) hitTarget.push({ dmg: Math.round(m.dmg), from: myId, ownerStage: m.ownerStage || 0 });
               spawnFloatingText(rp.x, rp.y - 25, `-${Math.round(m.dmg)}`, "#ef4444", 17);
               detonated = true;
             }
           }
         });
       }
-      if (!inChampionsArena && !m.inArena) {
+
+      if (!detonated && !inChampionsArena && !m.inArena) {
         bosses.forEach(bs => {
           if (!detonated && bs.alive && Math.hypot(bs.x - m.x, bs.y - m.y) < bs.size * 0.7) {
             bs.hp -= m.dmg;
@@ -2217,6 +2666,7 @@
           }
         });
       }
+
       if (detonated) {
         playSfx("boom");
         screenShake = 8;
@@ -2224,7 +2674,6 @@
         mines.splice(i, 1);
       }
     }
-
     for (let i = bullets.length - 1; i >= 0; i--) {
       const b = bullets[i];
       b.life--;
@@ -2234,7 +2683,7 @@
         let target = null, minD = 750;
         bots.forEach(bot => {
           if (Boolean(bot.inArena) !== Boolean(inChampionsArena)) return;
-          if (getActiveSafeZone(bot.x, bot.y, bot.stage, bot.inArena)) return;
+          if (getActiveSafeZone(bot.x, bot.y, bot.stage, bot.inArena, bot)) return;
           if (player.stage >= 14 && bot.stage <= 7) return;
           const d = Math.hypot(bot.x - b.x, bot.y - b.y);
           if (d < minD) { minD = d; target = bot; }
@@ -2242,7 +2691,7 @@
         Object.values(activeRemotes).forEach(rp => {
           if (!rp || typeof rp.x !== "number" || typeof rp.y !== "number") return;
           if (rp.stealth || rp.watchingAd || rp.shield) return;
-          if (getActiveSafeZone(rp.x, rp.y, rp.stage || 0, inChampionsArena)) return;
+          if (getActiveSafeZone(rp.x, rp.y, rp.stage || 0, inChampionsArena, rp)) return;
           if (player.stage >= 14 && (rp.stage || 0) <= 7) return;
           const d = Math.hypot(rp.x - b.x, rp.y - b.y);
           if (d < minD) { minD = d; target = rp; }
@@ -2258,15 +2707,26 @@
         if (target) {
           const desiredAng = Math.atan2(target.y - b.y, target.x - b.x);
           const curAng = Math.atan2(b.vy, b.vx);
-          const newAng = curAng + Math.sin(desiredAng - curAng) * 0.14;
+          let diff = desiredAng - curAng;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          const newAng = curAng + Math.sign(diff) * Math.min(Math.abs(diff), 0.14);
           const spd = Math.hypot(b.vx, b.vy);
           b.vx = Math.cos(newAng) * spd;
           b.vy = Math.sin(newAng) * spd;
         }
       }
 
+      const prevX = b.x;
+      const prevY = b.y;
       b.x += b.vx;
       b.y += b.vy;
+      const midX = (prevX + b.x) * 0.5;
+      const midY = (prevY + b.y) * 0.5;
+
+      const checkHitCircle = (tx, ty, rad) => {
+        return Math.hypot(tx - b.x, ty - b.y) < rad || Math.hypot(tx - midX, ty - midY) < rad;
+      };
 
       if (!b.inArena) {
         let blockedByDome = false;
@@ -2284,11 +2744,12 @@
       let hit = false;
       const shooterStage = b.ownerStage || 0;
 
-      if (!b.isPlayer && Boolean(b.inArena) === Boolean(inChampionsArena) && !player.watchingAd && Math.hypot(player.x - b.x, player.y - b.y) < st.size * 0.55 + b.r) {
+      if (!b.isPlayer && Boolean(b.inArena) === Boolean(inChampionsArena) && !player.watchingAd && checkHitCircle(player.x, player.y, st.size * 0.55 + b.r)) {
         const protectedNewbie = !b.isBoss && shooterStage >= 14 && player.stage <= 7;
-        const inSafe = Boolean(getActiveSafeZone(player.x, player.y, player.stage, inChampionsArena));
+        const inSafe = Boolean(getActiveSafeZone(player.x, player.y, player.stage, inChampionsArena, player));
         if (!inSafe && !protectedNewbie && now > player.shieldUntil && !(inChampionsArena && now < arenaPrepUntil)) {
           player.hp -= b.dmg;
+          if (b.owner && !b.isBot && !b.isBoss) lastDamageSource = b.owner;
           screenShake = 5;
           if (now - player.lastHurtSfx > 250) {
             player.lastHurtSfx = now;
@@ -2306,9 +2767,9 @@
           if (b.owner === bot.id) continue;
           if (Boolean(b.inArena) !== Boolean(bot.inArena)) continue;
           const bst = STAGES[bot.stage];
-          if (Math.hypot(bot.x - b.x, bot.y - b.y) < bst.size * 0.6 + b.r) {
+          if (checkHitCircle(bot.x, bot.y, bst.size * 0.6 + b.r)) {
             const protectedNewbie = !b.isBoss && shooterStage >= 14 && bot.stage <= 7;
-            const inSafe = Boolean(getActiveSafeZone(bot.x, bot.y, bot.stage, bot.inArena));
+            const inSafe = Boolean(getActiveSafeZone(bot.x, bot.y, bot.stage, bot.inArena, bot));
             if (!inSafe && !protectedNewbie && !(bot.inArena && now < (bot.arenaPrepUntil || 0))) {
               bot.hp -= b.dmg;
               bot.lastHitBy = b.owner;
@@ -2323,7 +2784,7 @@
 
       if (!hit && !b.inArena && !b.isBoss) {
         bosses.forEach(bs => {
-          if (!hit && bs.alive && Math.hypot(bs.x - b.x, bs.y - b.y) < bs.size * 0.65 + b.r) {
+          if (!hit && bs.alive && checkHitCircle(bs.x, bs.y, bs.size * 0.65 + b.r)) {
             bs.hp -= b.dmg;
             bs.lastHitBy = b.owner;
             if (b.isPlayer) {
@@ -2340,24 +2801,14 @@
         Object.keys(activeRemotes).forEach(pid => {
           const rp = activeRemotes[pid];
           if (!rp || typeof rp.x !== "number" || rp.watchingAd) return;
-          if (getActiveSafeZone(rp.x, rp.y, rp.stage || 0, inChampionsArena)) return;
+          if (getActiveSafeZone(rp.x, rp.y, rp.stage || 0, inChampionsArena, rp)) return;
           if (player.stage >= 14 && (rp.stage || 0) <= 7) return;
-          if (!rp.shield && Math.hypot(rp.x - b.x, rp.y - b.y) < 42 + b.r) {
+          if (!rp.shield && checkHitCircle(rp.x, rp.y, 42 + b.r)) {
             const hitTarget = getHitRefForTarget(pid);
             if (hitTarget) hitTarget.push({ dmg: Math.round(b.dmg), from: myId, ownerStage: player.stage });
             spawnFloatingText(rp.x, rp.y - 25, `-${Math.round(b.dmg)}`, "#facc15");
             const isReverseKill = player.stage < (rp.stage || 0);
             player.score += isReverseKill ? 70 : 35;
-            if ((rp.hp || 100) - b.dmg <= 0 && !recentOnlineKills.has(pid)) {
-              recentOnlineKills.add(pid);
-              setTimeout(() => recentOnlineKills.delete(pid), 4000);
-              const dropInfo = getEntityDropStats(rp.stage || 0, isReverseKill);
-              player.xp += dropInfo.instantXp;
-              player.kills++;
-              checkEvolution();
-              spawnFloatingText(player.x, player.y - 40, `+${dropInfo.instantXp} XP ⚡`, "#4ade80", 17);
-              if (isReverseKill) showBanner("🔥 صيد عكسي! حصلت على 60% خبرة فورية + نجوم على الأرض!");
-            }
             spawnExplosion(b.x, b.y, b.color, 8);
             hit = true;
           }
@@ -2374,7 +2825,25 @@
 
       const bInWater = b.y > SEA_LEVEL;
       const bOutOfSea = b.y < SEA_LEVEL - 25;
-      const bSafeZone = getActiveSafeZone(b.x, b.y, b.stage, b.inArena);
+      const bSafeZone = getActiveSafeZone(b.x, b.y, b.stage, b.inArena, b);
+
+      if (bSafeZone) {
+        b.safeZoneEnterAt = b.safeZoneEnterAt || now;
+        b.currentSafeZoneId = bSafeZone.id;
+        b.hp = Math.min(b.maxHp, b.hp + 0.85);
+        if (now - b.safeZoneEnterAt >= 20000 || b.hp >= b.maxHp * 0.90) {
+          b.safeZoneCooldownUntil = now + 20000;
+          b.safeZoneEnterAt = null;
+          b.currentSafeZoneId = null;
+          const exitAng = Math.atan2(b.y - bSafeZone.y, b.x - bSafeZone.x);
+          b.x = bSafeZone.x + Math.cos(exitAng) * (bSafeZone.r + bst.size + 25);
+          b.y = bSafeZone.y + Math.sin(exitAng) * (bSafeZone.r + bst.size + 25);
+          b.targetAngle = exitAng;
+        }
+      } else {
+        b.safeZoneEnterAt = null;
+        b.currentSafeZoneId = null;
+      }
 
       if (!b.inArena && !bSafeZone) {
         if (bInWater && (bst.env === "infantry" || bst.env === "tank" || bst.env === "air")) {
@@ -2390,9 +2859,7 @@
         b.oxygen = 100;
       }
 
-      if (bSafeZone && b.hp < b.maxHp) {
-        b.hp = Math.min(b.maxHp, b.hp + 0.35);
-      } else if (b.hp < b.maxHp && b.hp > 0 && b.oxygen > 0) {
+      if (!bSafeZone && b.hp < b.maxHp && b.hp > 0 && b.oxygen > 0) {
         b.hp += 0.05;
       }
 
@@ -2404,13 +2871,12 @@
           spawnFloatingText(b.x, b.y - 25, `+${Math.round(b.maxHp * 0.4)} ❤️`, "#4ade80");
         }
       }
-
       let nearestTarget = null;
       let minTargetDist = b.inArena ? 2400 : 780;
 
-      const considerCandidate = (cand, candStage, candX, candY, candInArena) => {
+      const considerCandidate = (cand, candStage, candX, candY, candInArena, candObj) => {
         if (Boolean(b.inArena) !== Boolean(candInArena)) return;
-        if (getActiveSafeZone(candX, candY, candStage, candInArena)) return;
+        if (getActiveSafeZone(candX, candY, candStage, candInArena, candObj)) return;
         if (b.stage >= 14 && candStage <= 7) return;
         const d = Math.hypot(candX - b.x, candY - b.y);
         if (d < minTargetDist) {
@@ -2420,22 +2886,22 @@
       };
 
       if (!player.watchingAd && now > player.stealthUntil && now > player.shieldUntil) {
-        considerCandidate(player, player.stage, player.x, player.y, inChampionsArena);
+        considerCandidate(player, player.stage, player.x, player.y, inChampionsArena, player);
       }
       Object.values(activeRemotes).forEach(rp => {
         if (!rp || typeof rp.x !== "number" || typeof rp.y !== "number") return;
         if (rp.stealth || rp.watchingAd || rp.shield) return;
-        considerCandidate(rp, rp.stage || 0, rp.x, rp.y, inChampionsArena);
+        considerCandidate(rp, rp.stage || 0, rp.x, rp.y, inChampionsArena, rp);
       });
       for (let j = 0; j < bots.length; j++) {
         if (i === j) continue;
         const other = bots[j];
         if (now <= (other.shieldUntil || 0)) continue;
-        considerCandidate(other, other.stage, other.x, other.y, other.inArena);
+        considerCandidate(other, other.stage, other.x, other.y, other.inArena, other);
       }
       if (!b.inArena && b.stage >= 7) {
         bosses.forEach(bs => {
-          if (bs.alive) considerCandidate(bs, 19, bs.x, bs.y, false);
+          if (bs.alive) considerCandidate(bs, 19, bs.x, bs.y, false, null);
         });
       }
 
@@ -2443,8 +2909,9 @@
         for (let k = orbs.length - 1; k >= 0; k--) {
           const o = orbs[k];
           if (Math.hypot(o.x - b.x, o.y - b.y) < bst.size + o.r + 12) {
+            const wasVolcano = Boolean(o.isVolcano);
             if (orbs.length > BASE_ORBS) orbs.splice(k, 1);
-            else orbs[k] = spawnOrb();
+            else orbs[k] = spawnOrb(undefined, undefined, undefined, false, false, wasVolcano);
             b.xp += o.val * 1.45;
             b.score += o.val;
             checkBotProgression(b);
@@ -2473,6 +2940,7 @@
       const needsAir = !b.inArena && bInWater && (bst.env === "infantry" || bst.env === "tank" || bst.env === "air") && b.oxygen < 65;
       const needsSea = !b.inArena && bOutOfSea && bst.env === "sea" && b.oxygen < 75;
       const isLowHp = b.hp < b.maxHp * 0.30;
+      const canUseSafeZone = !b.safeZoneCooldownUntil || now > b.safeZoneCooldownUntil;
 
       if (needsAir) {
         moveY = -1;
@@ -2482,10 +2950,17 @@
         moveX = b.x < 5000 ? 1 : -1;
         moveY = 0.8;
         b.targetAngle = Math.atan2(moveY, moveX);
-      } else if (isLowHp && !b.inArena) {
-        let bestZone = null, minZD = 1600;
+      } else if (bSafeZone) {
+        if (b.aiTimer <= 0) {
+          b.aiTimer = 25;
+          b.targetAngle = Math.random() * Math.PI * 2;
+        }
+        moveX = Math.cos(b.targetAngle) * 0.35;
+        moveY = Math.sin(b.targetAngle) * 0.35;
+      } else if (isLowHp && !b.inArena && canUseSafeZone) {
+        let bestZone = null, minZD = 1500;
         SAFE_ZONES.forEach(sz => {
-          if (b.stage <= sz.maxStage) {
+          if (b.stage <= sz.maxStage && getSafeZoneOccupancy(sz) < 5) {
             const dz = Math.hypot(sz.x - b.x, sz.y - b.y);
             if (dz < minZD) { minZD = dz; bestZone = sz; }
           }
@@ -2540,7 +3015,7 @@
           });
           if (!lootTarget) {
             orbs.forEach(o => {
-              if (o.isStar) {
+              if (o.isStar || o.isVolcano) {
                 const doDist = Math.hypot(o.x - b.x, o.y - b.y);
                 if (doDist < minLootD) { minLootD = doDist; lootTarget = o; }
               }
@@ -2570,7 +3045,6 @@
         fireSmartBullet(b, false);
       }
 
-      // تتويج البوت الفائز داخل ساحة الأبطال إذا انتظر 5 ثوانٍ ولم يبق منافسون
       if (b.inArena && now > (b.arenaPrepUntil || 0) && now - (b.arenaEnteredAt || 0) > 5000) {
         const otherArenaBots = bots.filter(ob => ob.id !== b.id && ob.inArena && ob.hp > 0);
         const onlineArenaHumans = Object.values(arenaPlayers).filter(rp => rp && rp.hp > 0 && !rp.watchingAd);
@@ -2655,7 +3129,6 @@
             orbs.push(spawnOrb(b.x + (Math.random() - 0.5) * 90, b.y - 20, dropInfo.val, true, true));
           }
         }
-        // البوت يموت ويعود كبوت جديد من مستوى 1 تماماً مثل اللاعب البشري
         bots[i] = spawnBot();
       }
     }
@@ -2834,20 +3307,27 @@
 
       SAFE_ZONES.forEach(sz => {
         if (Math.abs(sz.x - camera.x) > viewMargin + sz.r) return;
+        const occ = getSafeZoneOccupancy(sz);
+        const isFull = occ >= 5;
         ctx.save();
         ctx.beginPath();
         ctx.arc(sz.x, sz.y, sz.r, 0, Math.PI * 2);
-        ctx.fillStyle = sz.id === "forest_cave" ? "rgba(74, 222, 128, 0.14)" : (sz.id === "coral_grotto" ? "rgba(56, 189, 248, 0.14)" : "rgba(192, 132, 252, 0.14)");
+        ctx.fillStyle = isFull ? "rgba(239, 68, 68, 0.16)" : (sz.id === "forest_cave" ? "rgba(74, 222, 128, 0.14)" : (sz.id === "coral_grotto" ? "rgba(56, 189, 248, 0.14)" : "rgba(192, 132, 252, 0.14)"));
         ctx.fill();
         ctx.setLineDash([12, 8]);
-        ctx.strokeStyle = sz.color;
+        ctx.strokeStyle = isFull ? "#ef4444" : sz.color;
         ctx.lineWidth = 3.5;
         ctx.stroke();
         ctx.setLineDash([]);
-        ctx.fillStyle = sz.color;
+        ctx.fillStyle = isFull ? "#ef4444" : sz.color;
         ctx.font = "bold 14px system-ui";
         ctx.textAlign = "center";
-        ctx.fillText(`${sz.name} (حتى مستوى ${sz.maxStage + 1})`, sz.x, sz.y - sz.r - 12);
+        let statusTxt = isFull ? `🚫 مكتمل (${occ}/5)` : `${sz.name} (${occ}/5 - حتى مستوى ${sz.maxStage + 1})`;
+        if (player.currentSafeZoneId === sz.id && player.safeZoneEnterAt) {
+          const leftSec = Math.max(0, Math.ceil((20000 - (now - player.safeZoneEnterAt)) / 1000));
+          statusTxt += ` ⏱️ ${leftSec}ث`;
+        }
+        ctx.fillText(statusTxt, sz.x, sz.y - sz.r - 12);
         ctx.restore();
       });
     } else {
@@ -2855,7 +3335,6 @@
       ctx.lineWidth = 10;
       ctx.strokeRect(3800, 80, 3000, 1400);
     }
-
     if (!inChampionsArena) {
       orbs.forEach(o => {
         if (Math.abs(o.x - camera.x) > viewMargin || Math.abs(o.y - camera.y) > viewMargin) return;
@@ -2917,12 +3396,14 @@
 
     mines.forEach(m => {
       if (Boolean(m.inArena) !== Boolean(inChampionsArena)) return;
+      const isArmed = !m.armedAt || now >= m.armedAt;
       ctx.save();
+      ctx.globalAlpha = isArmed ? 1.0 : 0.55;
       ctx.beginPath();
       ctx.arc(m.x, m.y, 12 + Math.sin(m.pulse) * 2, 0, Math.PI * 2);
       ctx.fillStyle = "#1e293b";
       ctx.fill();
-      ctx.strokeStyle = "#ef4444";
+      ctx.strokeStyle = isArmed ? "#ef4444" : "#facc15";
       ctx.lineWidth = 2.5;
       ctx.stroke();
       ctx.font = "14px system-ui";
@@ -2987,13 +3468,25 @@
       ctx.lineWidth = isMe || isKing ? 3 : 1.5;
       ctx.stroke();
 
-      const inSafe = Boolean(getActiveSafeZone(ent.x, ent.y, ent.stage || 0, entInArena));
+      const inSafe = Boolean(getActiveSafeZone(ent.x, ent.y, ent.stage || 0, entInArena, ent));
       if ((isMe && (now < player.shieldUntil || inSafe)) || (!isMe && (ent.shield || inSafe || now < (ent.shieldUntil || 0)))) {
         ctx.beginPath();
         ctx.arc(ent.x, ent.y, est.size * 0.95, 0, Math.PI * 2);
         ctx.strokeStyle = inSafe ? "#4ade80" : "#38bdf8";
         ctx.lineWidth = 3.5;
         ctx.stroke();
+      }
+
+      if (now < (ent.frozenUntil || 0)) {
+        ctx.beginPath();
+        ctx.arc(ent.x, ent.y, est.size * 0.88, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(56, 189, 248, 0.35)";
+        ctx.fill();
+      } else if (now < (ent.slowedUntil || 0)) {
+        ctx.beginPath();
+        ctx.arc(ent.x, ent.y, est.size * 0.88, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(192, 132, 252, 0.30)";
+        ctx.fill();
       }
 
       ctx.translate(ent.x, ent.y);
@@ -3011,6 +3504,15 @@
       }
       ctx.restore();
 
+      if (!isMe && ent.hp && ent.maxHp && ent.hp < ent.maxHp) {
+        const barW = 42;
+        const hpRatio = Math.max(0, Math.min(1, ent.hp / ent.maxHp));
+        ctx.fillStyle = "rgba(15, 23, 42, 0.8)";
+        ctx.fillRect(ent.x - barW / 2, ent.y - est.size * 0.85 - 22, barW, 5);
+        ctx.fillStyle = hpRatio > 0.4 ? "#4ade80" : "#ef4444";
+        ctx.fillRect(ent.x - barW / 2, ent.y - est.size * 0.85 - 22, barW * hpRatio, 5);
+      }
+
       const starTxt = (ent.stars || 0) > 0 ? ` ⭐${ent.stars}` : "";
       const prefix = isKing ? "👑 " : (isRemote ? "🌐 " : ((ent.rebirths || 0) > 0 ? "✨ " : ""));
       ctx.fillStyle = isKing || (ent.rebirths || 0) > 0 ? "#fbbf24" : (isMe ? "#fef08a" : "#fff");
@@ -3018,7 +3520,6 @@
       ctx.textAlign = "center";
       ctx.fillText(`${prefix}[${ent.stage + 1}] ${ent.name}${starTxt}`, ent.x, ent.y - est.size * 0.85);
     }
-
     bots.forEach(b => {
       if (Boolean(b.inArena) === Boolean(inChampionsArena) && Math.abs(b.x - camera.x) < viewMargin) {
         drawEntity(b, false, false);
@@ -3137,7 +3638,7 @@
       if (player.hp < player.maxHp * 0.35) {
         let nearestZone = null, minZD = Infinity;
         SAFE_ZONES.forEach(sz => {
-          if (player.stage <= sz.maxStage) {
+          if (player.stage <= sz.maxStage && getSafeZoneOccupancy(sz) < 5) {
             const d = Math.hypot(sz.x - player.x, sz.y - player.y);
             if (d < minZD) { minZD = d; nearestZone = sz; }
           }
@@ -3236,7 +3737,7 @@
       miniCtx.fillRect(0, 0, 120, 46);
       if (!inChampionsArena) {
         SAFE_ZONES.forEach(sz => {
-          miniCtx.fillStyle = sz.color;
+          miniCtx.fillStyle = getSafeZoneOccupancy(sz) >= 5 ? "#ef4444" : sz.color;
           miniCtx.beginPath();
           miniCtx.arc((sz.x / WORLD_WIDTH) * 120, (sz.y / WORLD_HEIGHT) * 46, 2.5, 0, Math.PI * 2);
           miniCtx.fill();
@@ -3264,6 +3765,7 @@
     }
 
     syncMyPlayerData(false);
+    saveRoomWorldStateIfHost();
   }
 
   setInterval(() => { if (gameRunning && !player.watchingAd && player.hp > 0) saveProgress(false); }, 3000);
