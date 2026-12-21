@@ -137,6 +137,7 @@
   const savedData = JSON.parse(localStorage.getItem("aeroEvoSave") || "{}");
   const nameEl = document.getElementById("player-name");
   if (savedData.name && nameEl) nameEl.value = savedData.name;
+
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
   let audioCtx = null;
   function playSfx(type) {
@@ -253,7 +254,6 @@
 
   const rawShark = new Image(); rawShark.src = "2.webp";
   rawShark.onload = () => { sharkBossImg = removeWhiteBackground(rawShark); };
-
   const SAFE_ZONES = [
     { id: "forest_cave", name: "🛡️ كهف الغابة الآمن", x: 1300, y: 1290, r: 210, maxStage: 11, color: "#4ade80" },
     { id: "coral_grotto", name: "🛡️ مغارة الشعاب الآمنة", x: 5100, y: 1850, r: 230, maxStage: 11, color: "#38bdf8" },
@@ -283,6 +283,7 @@
     { id: "shockwave", icon: "🌪️", name: "موجة صدمة" },
     { id: "stealth", icon: "👻", name: "تمويه الشبح" }
   ];
+
   const QUEST_TEMPLATES = [
     { type: "orbs", target: 25, text: "🎯 اجمع 25 نجمة", rewardXp: 450 },
     { type: "kills", target: 3, text: "⚔️ اهزم 3 أعداء", rewardXp: 700 },
@@ -453,6 +454,7 @@
     if (inChampionsArena) return arenaRoomRef ? arenaRoomRef.child(`hits/${pid}`) : null;
     return roomRef ? roomRef.child(`hits/${pid}`) : null;
   }
+
   function getEffectRefForTarget(pid) {
     if (!isOnline) return null;
     if (inChampionsArena) return arenaRoomRef ? arenaRoomRef.child(`effects/${pid}`) : null;
@@ -500,7 +502,6 @@
     }
     return bestAngle;
   }
-
   function activateCratePower(item) {
     const now = Date.now();
     const LOCAL_RANGE = 650;
@@ -700,6 +701,160 @@
       showBanner("🌌 انفجار البلازما الفضائي!");
     }
   }
+
+  const skillBtn = document.getElementById("skill-btn");
+  if (skillBtn) {
+    skillBtn.addEventListener("touchstart", (e) => { e.preventDefault(); e.stopPropagation(); activateSpecialSkill(); }, { passive: false });
+    skillBtn.addEventListener("mousedown", (e) => { e.stopPropagation(); activateSpecialSkill(); });
+  }
+
+  let lastBulletBroadcast = 0;
+  function broadcastBullet(bObj) {
+    if (!isOnline) return;
+    const targetBulletsRef = inChampionsArena ? (arenaRoomRef ? arenaRoomRef.child("bullets") : null) : bulletsRef;
+    if (!targetBulletsRef) return;
+
+    const activeRemotes = getActiveRemoteMap();
+    const hasNearbyHuman = Object.values(activeRemotes).some(rp =>
+      Math.hypot(rp.x - bObj.x, rp.y - bObj.y) < 2200
+    );
+    if (!hasNearbyHuman) return;
+
+    const now = Date.now();
+    if (!bObj.isHoming && now - lastBulletBroadcast < 140) return;
+    lastBulletBroadcast = now;
+
+    const bId = myId + "_" + now + "_" + Math.floor(Math.random() * 999);
+    const ref = targetBulletsRef.child(bId);
+    ref.set({
+      id: bId,
+      owner: myId,
+      ownerStage: bObj.ownerStage || player.stage,
+      inArena: inChampionsArena,
+      x: Math.round(bObj.x),
+      y: Math.round(bObj.y),
+      vx: Number(bObj.vx.toFixed(2)),
+      vy: Number(bObj.vy.toFixed(2)),
+      color: bObj.color || "#38bdf8",
+      r: bObj.r || 6,
+      dmg: Math.round(bObj.dmg || 15),
+      isHoming: !!bObj.isHoming,
+      ts: now
+    });
+    setTimeout(() => { ref.remove().catch(() => {}); }, 2000);
+  }
+
+  function getTerrainY(x) {
+    if (x < 2600) {
+      return 1370 + Math.sin(x * 0.0025) * 45;
+    }
+    if (x < 7400) {
+      const t = Math.sin(((x - 2600) / 4800) * Math.PI);
+      return 1390 + t * 840 + Math.sin(x * 0.004) * 35;
+    }
+    if (x < 9000) {
+      return 1380 + Math.cos(x * 0.003) * 40;
+    }
+    const volcanoDist = Math.abs(x - 9800);
+    const volcanoHeight = volcanoDist < 750 ? Math.cos((volcanoDist / 750) * (Math.PI / 2)) * 320 : 0;
+    return 1380 - volcanoHeight + Math.sin(x * 0.005) * 25;
+  }
+
+  function spawnOrb(cx, cy, cval, forceStar = false, hasTimer = false) {
+    const expiresAt = hasTimer ? (Date.now() + 30000) : null;
+    if (cx !== undefined) {
+      return { x: cx, y: cy, r: 12, color: "#fbbf24", val: cval, pulse: 0, isStar: true, expiresAt };
+    }
+    const ox = 80 + Math.random() * (WORLD_WIDTH - 160);
+    const gy = getTerrainY(ox);
+    const inSea = gy > SEA_LEVEL + 40;
+    let oy, color, val, isStar = false;
+    if (ox > 8800) {
+      oy = gy - 30 - Math.random() * 600;
+      color = "#f43f5e"; val = 35;
+    } else if (inSea && Math.random() < 0.7) {
+      oy = SEA_LEVEL + 30 + Math.random() * (gy - SEA_LEVEL - 50);
+      color = "#00f2fe"; val = 24;
+    } else {
+      oy = Math.min(gy - 25, SEA_LEVEL - 25) - Math.random() * 820;
+      const cols = ["#facc15", "#4ade80", "#c084fc"];
+      color = cols[Math.floor(Math.random() * cols.length)];
+      val = 16;
+      if (color === "#facc15" || forceStar) isStar = true;
+    }
+    return { x: ox, y: oy, r: isStar ? 9 : 7, color, val, pulse: Math.random() * 6, isStar, expiresAt };
+  }
+
+  function spawnCrate(cx, cy) {
+    const t = CRATE_TYPES[Math.floor(Math.random() * CRATE_TYPES.length)];
+    const x = cx !== undefined ? cx : (300 + Math.random() * (WORLD_WIDTH - 600));
+    const gy = getTerrainY(x);
+    const y = cy !== undefined ? cy : (Math.min(gy - 35, SEA_LEVEL - 35) - Math.random() * 520);
+    return { x, y, r: 18, type: t, bob: Math.random() * 6 };
+  }
+
+  function spawnExplosion(x, y, color, count = 16) {
+    const allowed = Math.max(0, MAX_PARTICLES - particles.length);
+    const actualCount = Math.min(count, allowed);
+    for (let i = 0; i < actualCount; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 1.5 + Math.random() * 5.5;
+      particles.push({
+        x, y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd,
+        r: 2 + Math.random() * 4, color, alpha: 1, decay: 0.025 + Math.random() * 0.02
+      });
+    }
+  }
+
+  function showBanner(msg, bg) {
+    const b = document.getElementById("evo-banner");
+    if (!b) return;
+    b.innerText = msg;
+    if (bg) b.style.background = bg;
+    b.classList.add("show");
+    clearTimeout(b._t);
+    b._t = setTimeout(() => b.classList.remove("show"), 2700);
+  }
+
+  function updateKingBanner() {
+    const kb = document.getElementById("king-banner");
+    if (kb) {
+      kb.innerText = `👑 ملك اللعبة الحالي: ${globalKing.name} ⭐${globalKing.stars} (دفاعات: ${globalKing.defenses})`;
+    }
+  }
+
+  function fireSmartBullet(shooter, isPlayer) {
+    const now = Date.now();
+    if (inChampionsArena && now < arenaPrepUntil) return;
+    if (isPlayer && player.watchingAd) return;
+    if (getActiveSafeZone(shooter.x, shooter.y, shooter.stage)) return;
+
+    const st = STAGES[shooter.stage];
+    const mult = isPlayer ? (1 + player.rebirths * 0.4) : 1;
+    const dmg = st.dmg * mult;
+    const spd = 11.5 + shooter.stage * 0.2;
+    const col = isPlayer ? (player.rebirths > 0 ? "#fbbf24" : player.skinColor) : st.color;
+    const ownerIdentifier = isPlayer ? myId : shooter.id;
+
+    let baseAim = shooter.angle;
+    if (isPlayer && now >= player.autoFireUntil) {
+      baseAim = findSoftAimAngle(shooter.x, shooter.y, shooter.angle, shooter.stage, 28, 750);
+    }
+
+    const createOne = (angOffset, rSize = 6) => {
+      const ang = baseAim + angOffset;
+      const bObj = {
+        x: shooter.x + Math.cos(ang) * (st.size * 0.7),
+        y: shooter.y + Math.sin(ang) * (st.size * 0.7),
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        dmg, owner: ownerIdentifier, ownerStage: shooter.stage,
+        isPlayer, isBot: !isPlayer, color: col, r: rSize, life: 75
+      };
+      bullets.push(bObj);
+      if (isPlayer) broadcastBullet(bObj);
+    };
+
     if (st.weapon === "dual" || st.weapon === "dual_torpedo" || st.weapon === "dual_missile") {
       createOne(-0.08, 6);
       createOne(0.08, 6);
@@ -712,7 +867,6 @@
     }
     if (isPlayer) playSfx("shoot");
   }
-
   function updateRebirthButton() {
     const rBtn = document.getElementById("rebirth-btn");
     if (!rBtn) return;
@@ -905,6 +1059,7 @@
       "linear-gradient(135deg, #7c3aed, #db2777)"
     );
   }
+
   function triggerRoyalSummon(challengerName, challengerUid = "challenger") {
     if (!globalKing.isPlayer || inChampionsArena || !gameRunning || player.watchingAd) return;
     const modal = document.getElementById("summon-modal");
@@ -1143,6 +1298,7 @@
 
     attachEffectListener(roomRef.child(`effects/${myId}`));
     if (arenaRoomRef) attachEffectListener(arenaRoomRef.child(`effects/${myId}`));
+
     if (kingRef) {
       kingRef.on("value", snap => {
         if (snap.exists()) {
@@ -1791,7 +1947,6 @@
         }
       }
     }
-
     let activeBoss = null;
     if (!inChampionsArena) {
       bosses.forEach(bs => {
@@ -1889,6 +2044,7 @@
         }
       });
     }
+
     const bossHud = document.getElementById("boss-hud");
     const bossTitle = document.getElementById("boss-title");
     const bossHpBar = document.getElementById("boss-hp-bar");
@@ -2067,13 +2223,13 @@
             spawnFloatingText(rp.x, rp.y - 25, `-${Math.round(b.dmg)}`, "#facc15");
             const isReverseKill = player.stage < (rp.stage || 0);
             player.score += isReverseKill ? 70 : 35;
-            if ((rp.hp || 100) - b.dmg <= 0 && !inChampionsArena) {
+            if ((rp.hp || 100) - b.dmg <= 0) {
               const dropInfo = getEntityDropStats(rp.stage || 0, isReverseKill);
               player.xp += dropInfo.instantXp;
-              player.score += dropInfo.instantXp;
-              spawnFloatingText(player.x, player.y - 45, `+${dropInfo.instantXp} XP`, "#4ade80", 17);
+              player.kills++;
               checkEvolution();
-              if (isReverseKill) showBanner("🔥 صيد عكسي! التقط النجوم المضاعفة المتساقطة!");
+              spawnFloatingText(player.x, player.y - 40, `+${dropInfo.instantXp} XP ⚡`, "#4ade80", 17);
+              if (isReverseKill) showBanner("🔥 صيد عكسي! حصلت على 60% خبرة فورية + نجوم على الأرض!");
             }
             spawnExplosion(b.x, b.y, b.color, 8);
             hit = true;
@@ -2089,53 +2245,68 @@
       const bst = STAGES[b.stage];
       b.aiTimer--;
 
-      if (!inChampionsArena) {
-        const bInWater = b.y > SEA_LEVEL;
-        const bOutSea = b.y < SEA_LEVEL - 25;
+      const bInWater = b.y > SEA_LEVEL;
+      const bOutOfSea = b.y < SEA_LEVEL - 25;
+      const bSafeZone = getActiveSafeZone(b.x, b.y, b.stage);
+
+      if (!inChampionsArena && !bSafeZone) {
         if (bInWater && (bst.env === "infantry" || bst.env === "tank" || bst.env === "air")) {
           b.oxygen = Math.max(0, (b.oxygen ?? 100) - 0.22);
-          if (b.oxygen <= 0) b.hp -= 0.35;
-        } else if (bOutSea && bst.env === "sea") {
+          if (b.oxygen <= 0) b.hp -= 0.4;
+        } else if (bOutOfSea && bst.env === "sea") {
           b.oxygen = Math.max(0, (b.oxygen ?? 100) - 0.16);
-          if (b.oxygen <= 0) b.hp -= 0.3;
+          if (b.oxygen <= 0) b.hp -= 0.35;
         } else {
           b.oxygen = Math.min(100, (b.oxygen ?? 100) + 0.6);
         }
+      } else {
+        b.oxygen = 100;
+      }
+
+      if (bSafeZone && b.hp < b.maxHp) {
+        b.hp = Math.min(b.maxHp, b.hp + 0.35);
+      } else if (b.hp < b.maxHp && b.hp > 0 && b.oxygen > 0) {
+        b.hp += 0.05;
       }
 
       if (b.hp < b.maxHp * 0.45 && b.crateBag && b.crateBag.length > 0) {
-        b.crateBag.pop();
-        b.hp = Math.min(b.maxHp, b.hp + b.maxHp * 0.35);
+        const medIdx = b.crateBag.findIndex(c => c.id === "medkit");
+        if (medIdx !== -1) {
+          b.crateBag.splice(medIdx, 1);
+          b.hp = Math.min(b.maxHp, b.hp + b.maxHp * 0.4);
+          spawnFloatingText(b.x, b.y - 25, `+${Math.round(b.maxHp * 0.4)} ❤️`, "#4ade80");
+        }
       }
 
       let nearestTarget = null;
       let minTargetDist = inChampionsArena ? 2400 : 780;
 
-      if (!player.watchingAd && now > player.stealthUntil && !getActiveSafeZone(player.x, player.y, player.stage) && !(b.stage >= 14 && player.stage <= 7)) {
-        const dp = Math.hypot(player.x - b.x, player.y - b.y);
-        if (dp < minTargetDist) { minTargetDist = dp; nearestTarget = { x: player.x, y: player.y, vx: player.vx, vy: player.vy, stage: player.stage }; }
+      const considerCandidate = (cand, candStage, candX, candY) => {
+        if (getActiveSafeZone(candX, candY, candStage)) return;
+        if (b.stage >= 14 && candStage <= 7) return;
+        const d = Math.hypot(candX - b.x, candY - b.y);
+        if (d < minTargetDist) {
+          minTargetDist = d;
+          nearestTarget = cand;
+        }
+      };
+
+      if (!player.watchingAd && now > player.stealthUntil && now > player.shieldUntil) {
+        considerCandidate(player, player.stage, player.x, player.y);
       }
       Object.values(activeRemotes).forEach(rp => {
-        if (rp.stealth || rp.watchingAd) return;
-        const rStage = rp.stage || 0;
-        if (getActiveSafeZone(rp.x, rp.y, rStage)) return;
-        if (b.stage >= 14 && rStage <= 7) return;
-        const dr = Math.hypot(rp.x - b.x, rp.y - b.y);
-        if (dr < minTargetDist) { minTargetDist = dr; nearestTarget = { x: rp.x, y: rp.y, vx: 0, vy: 0, stage: rStage }; }
+        if (rp.stealth || rp.watchingAd || rp.shield) return;
+        considerCandidate(rp, rp.stage || 0, rp.x, rp.y);
       });
       for (let j = 0; j < bots.length; j++) {
         if (i === j) continue;
         const other = bots[j];
-        if (getActiveSafeZone(other.x, other.y, other.stage)) continue;
-        if (b.stage >= 14 && other.stage <= 7) continue;
-        const db = Math.hypot(other.x - b.x, other.y - b.y);
-        if (db < minTargetDist) { minTargetDist = db; nearestTarget = other; }
+        if (now <= (other.shieldUntil || 0)) continue;
+        considerCandidate(other, other.stage, other.x, other.y);
       }
       if (!inChampionsArena && b.stage >= 7) {
         bosses.forEach(bs => {
-          if (!bs.alive) return;
-          const dbs = Math.hypot(bs.x - b.x, bs.y - b.y);
-          if (dbs < minTargetDist) { minTargetDist = dbs; nearestTarget = { x: bs.x, y: bs.y, vx: bs.vx || 0, vy: bs.vy || 0, stage: 19 }; }
+          if (bs.alive) considerCandidate(bs, 19, bs.x, bs.y);
         });
       }
 
@@ -2158,91 +2329,118 @@
         for (let c = crates.length - 1; c >= 0; c--) {
           const cr = crates[c];
           if (Math.hypot(cr.x - b.x, cr.y - b.y) < bst.size + cr.r + 8) {
-            if (!b.crateBag) b.crateBag = [];
-            if (b.crateBag.length < 3) b.crateBag.push(cr.type);
-            else b.hp = Math.min(b.maxHp, b.hp + b.maxHp * 0.25);
+            if (cr.type.id === "medkit") {
+              b.hp = Math.min(b.maxHp, b.hp + b.maxHp * 0.4);
+            } else if (cr.type.id === "shield") {
+              b.shieldUntil = now + 5000;
+            } else {
+              if (!b.crateBag) b.crateBag = [];
+              if (b.crateBag.length < 3) b.crateBag.push(cr.type);
+              b.hp = Math.min(b.maxHp, b.hp + b.maxHp * 0.15);
+            }
             b.xp += 120;
             crates[c] = spawnCrate();
           }
         }
       }
 
-      let moveAng = b.targetAngle;
-      const needOxygenRescue = !inChampionsArena && ((b.y > SEA_LEVEL && (bst.env === "infantry" || bst.env === "tank" || bst.env === "air")) || (b.y < SEA_LEVEL - 25 && bst.env === "sea"));
+      let moveX = 0, moveY = 0;
+      const needsAir = !inChampionsArena && bInWater && (bst.env === "infantry" || bst.env === "tank" || bst.env === "air") && b.oxygen < 65;
+      const needsSea = !inChampionsArena && bOutOfSea && bst.env === "sea" && b.oxygen < 75;
+      const isLowHp = b.hp < b.maxHp * 0.30;
 
-      if (needOxygenRescue) {
-        if (bst.env === "sea") {
-          const toSeaX = b.x < 5000 ? 1 : -1;
-          moveAng = Math.atan2(1, toSeaX);
-        } else {
-          moveAng = -Math.PI / 2;
-        }
-      } else if (!inChampionsArena && b.hp < b.maxHp * 0.30) {
-        let bestSz = null, minSzDist = 2500;
+      if (needsAir) {
+        moveY = -1;
+        moveX = b.x < 5000 ? -0.8 : 0.8;
+        b.targetAngle = Math.atan2(moveY, moveX);
+      } else if (needsSea) {
+        moveX = b.x < 5000 ? 1 : -1;
+        moveY = 0.8;
+        b.targetAngle = Math.atan2(moveY, moveX);
+      } else if (isLowHp && !inChampionsArena) {
+        let bestZone = null, minZD = 1600;
         SAFE_ZONES.forEach(sz => {
           if (b.stage <= sz.maxStage) {
-            const dsz = Math.hypot(sz.x - b.x, sz.y - b.y);
-            if (dsz < minSzDist) { minSzDist = dsz; bestSz = sz; }
+            const dz = Math.hypot(sz.x - b.x, sz.y - b.y);
+            if (dz < minZD) { minZD = dz; bestZone = sz; }
           }
         });
-        if (bestSz) {
-          moveAng = Math.atan2(bestSz.y - b.y, bestSz.x - b.x);
+        if (bestZone) {
+          b.targetAngle = Math.atan2(bestZone.y - b.y, bestZone.x - b.x);
+          moveX = Math.cos(b.targetAngle);
+          moveY = Math.sin(b.targetAngle);
         } else if (nearestTarget) {
-          moveAng = Math.atan2(b.y - nearestTarget.y, b.x - nearestTarget.x);
+          b.targetAngle = Math.atan2(b.y - nearestTarget.y, b.x - nearestTarget.x);
+          moveX = Math.cos(b.targetAngle);
+          moveY = Math.sin(b.targetAngle);
         }
       } else if (nearestTarget) {
-        const leadX = nearestTarget.x + (nearestTarget.vx || 0) * 8;
-        const leadY = nearestTarget.y + (nearestTarget.vy || 0) * 8;
-        const aimToTarget = Math.atan2(leadY - b.y, leadX - b.x);
-        b.targetAngle = aimToTarget + (Math.random() - 0.5) * 0.14;
+        const targetStage = nearestTarget.stage ?? 19;
+        const dx = nearestTarget.x - b.x;
+        const dy = nearestTarget.y - b.y;
+        const leadX = nearestTarget.x + (nearestTarget.vx || 0) * 14;
+        const leadY = nearestTarget.y + (nearestTarget.vy || 0) * 14;
+        const humanError = (Math.random() - 0.5) * 0.14;
+        b.targetAngle = Math.atan2(leadY - b.y, leadX - b.x) + humanError;
 
-        if ((nearestTarget.stage || 0) >= b.stage + 3) {
-          moveAng = Math.atan2(b.y - nearestTarget.y, b.x - nearestTarget.x);
-        } else if (minTargetDist < 280) {
-          moveAng = aimToTarget + Math.PI + (b.strafeDir * 0.45);
+        if (b.aiTimer <= 0) {
+          b.aiTimer = 35 + Math.floor(Math.random() * 40);
+          b.strafeDir *= -1;
+        }
+
+        if (targetStage >= b.stage + 3 && !inChampionsArena) {
+          const fleeAng = Math.atan2(-dy, -dx);
+          moveX = Math.cos(fleeAng);
+          moveY = Math.sin(fleeAng);
         } else {
-          if (b.aiTimer <= 0) {
-            b.aiTimer = 35 + Math.floor(Math.random() * 40);
-            b.strafeDir = Math.random() < 0.5 ? 1 : -1;
+          const angToEnemy = Math.atan2(dy, dx);
+          const strafeAng = angToEnemy + (Math.PI / 2) * b.strafeDir;
+          if (minTargetDist < 240) {
+            moveX = -Math.cos(angToEnemy) * 0.7 + Math.cos(strafeAng) * 0.7;
+            moveY = -Math.sin(angToEnemy) * 0.7 + Math.sin(strafeAng) * 0.7;
+          } else if (minTargetDist > 380) {
+            moveX = Math.cos(angToEnemy) * 0.8 + Math.cos(strafeAng) * 0.45;
+            moveY = Math.sin(angToEnemy) * 0.8 + Math.sin(strafeAng) * 0.45;
+          } else {
+            moveX = Math.cos(strafeAng);
+            moveY = Math.sin(strafeAng);
           }
-          moveAng = aimToTarget + (b.strafeDir * 0.55);
         }
       } else {
-        let lootTarget = null, minLootD = 650;
+        let lootTarget = null, minLootD = 550;
         if (!inChampionsArena) {
           crates.forEach(cr => {
             const dc = Math.hypot(cr.x - b.x, cr.y - b.y);
             if (dc < minLootD) { minLootD = dc; lootTarget = cr; }
           });
           if (!lootTarget) {
-            for (let k = 0; k < orbs.length; k += 3) {
-              const o = orbs[k];
+            orbs.forEach(o => {
               if (o.isStar) {
                 const doDist = Math.hypot(o.x - b.x, o.y - b.y);
                 if (doDist < minLootD) { minLootD = doDist; lootTarget = o; }
               }
-            }
+            });
           }
         }
         if (lootTarget) {
-          moveAng = Math.atan2(lootTarget.y - b.y, lootTarget.x - b.x);
-          b.targetAngle = moveAng;
+          b.targetAngle = Math.atan2(lootTarget.y - b.y, lootTarget.x - b.x);
         } else if (b.aiTimer <= 0) {
           b.aiTimer = 45 + Math.floor(Math.random() * 50);
           b.targetAngle = Math.random() * Math.PI * 2;
-          moveAng = b.targetAngle;
         }
+        moveX = Math.cos(b.targetAngle);
+        moveY = Math.sin(b.targetAngle);
       }
 
-      let bSpdMult = 0.78;
+      let bSpdMult = 0.82;
       if (now < b.frozenUntil) bSpdMult = 0;
       else if (now < b.slowedUntil) bSpdMult = 0.35;
 
-      b.angle = nearestTarget ? b.targetAngle : moveAng;
-      applyRealisticPhysics(b, false, Math.cos(moveAng), Math.sin(moveAng), bSpdMult);
+      b.angle = b.targetAngle;
+      applyRealisticPhysics(b, false, moveX, moveY, bSpdMult);
 
       const shootR = inChampionsArena ? 1100 : 650;
-      if (nearestTarget && minTargetDist < shootR && now > b.frozenUntil && now - b.lastShot > bst.fireRate * 1.4) {
+      if (nearestTarget && minTargetDist < shootR && now > b.frozenUntil && now - b.lastShot > bst.fireRate * 1.35) {
         b.lastShot = now;
         fireSmartBullet(b, false);
       }
@@ -2251,22 +2449,18 @@
         playSfx("boom");
         spawnExplosion(b.x, b.y, bst.color, 25);
         let isReverseKill = false;
+        const dropInfo = getEntityDropStats(b.stage, player.stage < b.stage);
 
         if (b.lastHitBy === myId) {
           isReverseKill = player.stage < b.stage;
           const scoreMult = isReverseKill ? 2 : 1;
           player.kills++;
           player.streakCount++;
-          player.score += (b.stage + 1) * 140 * scoreMult;
+          player.xp += dropInfo.instantXp;
+          player.score += (b.stage + 1) * 140 * scoreMult + dropInfo.instantXp;
           advanceQuest("kills", 1);
-
-          if (!inChampionsArena) {
-            const dropInfo = getEntityDropStats(b.stage, isReverseKill);
-            player.xp += dropInfo.instantXp;
-            player.score += dropInfo.instantXp;
-            spawnFloatingText(player.x, player.y - 40, `+${dropInfo.instantXp} XP`, "#4ade80", 17);
-            checkEvolution();
-          }
+          checkEvolution();
+          spawnFloatingText(player.x, player.y - 38, `+${dropInfo.instantXp} XP ⚡`, "#4ade80", 17);
 
           if (player.streakCount === 3 || player.streakCount === 5 || player.streakCount % 5 === 0) {
             player.streakBoostUntil = now + 5000;
@@ -2286,7 +2480,6 @@
         } else if (b.lastHitBy) {
           const killerBot = bots.find(kb => kb.id === b.lastHitBy);
           if (killerBot) {
-            const dropInfo = getEntityDropStats(b.stage, killerBot.stage < b.stage);
             killerBot.xp += dropInfo.instantXp;
             killerBot.score += (b.stage + 1) * 140 + dropInfo.instantXp;
             while (killerBot.stage < STAGES.length - 1 && killerBot.xp >= STAGES[killerBot.stage].xp) {
@@ -2310,7 +2503,6 @@
         }
 
         if (!inChampionsArena && orbs.length < MAX_ORBS) {
-          const dropInfo = getEntityDropStats(b.stage, isReverseKill);
           const dropCount = Math.min(dropInfo.count, MAX_ORBS - orbs.length);
           for (let k = 0; k < dropCount; k++) {
             orbs.push(spawnOrb(b.x + (Math.random() - 0.5) * 90, b.y - 20, dropInfo.val, true, true));
@@ -2323,10 +2515,9 @@
         }
       }
     }
-
     if (inChampionsArena && now > arenaPrepUntil) {
       const onlineInArena = Object.values(arenaPlayers).filter(rp => rp.hp > 0 && !rp.watchingAd).length;
-      const waitedEnough = now - arenaSoloStartAt > 12000 || onlineInArena > 0;
+      const waitedEnough = now - arenaSoloStartAt > 8000 || onlineInArena > 0;
       if (bots.length === 0 && onlineInArena === 0 && waitedEnough) {
         inChampionsArena = false;
         player.stars = 0;
@@ -2624,7 +2815,7 @@
       ctx.stroke();
 
       const inSafe = Boolean(getActiveSafeZone(ent.x, ent.y, ent.stage || 0));
-      if ((isMe && (now < player.shieldUntil || inSafe)) || (!isMe && (ent.shield || inSafe))) {
+      if ((isMe && (now < player.shieldUntil || inSafe)) || (!isMe && (ent.shield || inSafe || now < (ent.shieldUntil || 0)))) {
         ctx.beginPath();
         ctx.arc(ent.x, ent.y, est.size * 0.95, 0, Math.PI * 2);
         ctx.strokeStyle = inSafe ? "#4ade80" : "#38bdf8";
