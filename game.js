@@ -12,7 +12,7 @@
     appId: "1:53229291686:web:2883131137af77a5300c67",
     measurementId: "G-7DXLZN0H7P"
   };
-    let db = null;
+  let db = null;
   try {
     if (window.firebase && !firebase.apps.length) {
       firebase.initializeApp(firebaseConfig);
@@ -133,7 +133,7 @@
   let remotePlayers = {};
   let arenaPlayers = {};
   let arenaChallengers = {};
-  let globalKing = { uid: "bot_king", name: "حارس_السماء", stars: 3, defenses: 1, isPlayer: false };
+  let globalKing = { uid: "none", name: "لا يوجد ملك بعد", stars: 0, defenses: 0, isPlayer: false };
   let lastProcessedBulletIds = new Set();
 
   const savedData = JSON.parse(localStorage.getItem("aeroEvoSave") || "{}");
@@ -268,8 +268,8 @@
     { id: "orbital_hub", name: "🛡️ المحطة المدارية الآمنة", x: 8200, y: 580, r: 220, maxStage: 15, color: "#c084fc" }
   ];
 
-  function getActiveSafeZone(x, y, stage) {
-    if (inChampionsArena) return null;
+  function getActiveSafeZone(x, y, stage, entityInArena = false) {
+    if (entityInArena) return null;
     for (let i = 0; i < SAFE_ZONES.length; i++) {
       const sz = SAFE_ZONES[i];
       if (stage <= sz.maxStage && Math.hypot(x - sz.x, y - sz.y) <= sz.r) {
@@ -333,6 +333,7 @@
   let arenaPrepUntil = 0;
   let arenaSoloStartAt = 0;
   let summonInterval = null;
+  let botDefenseTimer = null;
   let camera = { x: 0, y: 0, zoom: 1.0, manualZoom: 1.0 };
   let screenShake = 0;
 
@@ -474,8 +475,9 @@
     let bestAngle = baseAngle;
     let bestScore = Infinity;
 
-    const evaluateTarget = (tx, ty, tStage) => {
-      if (getActiveSafeZone(tx, ty, tStage)) return;
+    const evaluateTarget = (tx, ty, tStage, tInArena = false) => {
+      if (Boolean(tInArena) !== Boolean(inChampionsArena)) return;
+      if (getActiveSafeZone(tx, ty, tStage, tInArena)) return;
       if (myStage >= 14 && tStage <= 7) return;
       const dx = tx - originX;
       const dy = ty - originY;
@@ -497,14 +499,15 @@
       }
     };
 
-    bots.forEach(b => evaluateTarget(b.x, b.y, b.stage));
+    bots.forEach(b => evaluateTarget(b.x, b.y, b.stage, b.inArena));
     Object.values(activeRemotes).forEach(rp => {
+      if (!rp || typeof rp.x !== "number" || typeof rp.y !== "number") return;
       if (rp.stealth || rp.watchingAd || rp.shield) return;
-      evaluateTarget(rp.x, rp.y, rp.stage || 0);
+      evaluateTarget(rp.x, rp.y, rp.stage || 0, inChampionsArena);
     });
     if (!inChampionsArena) {
       bosses.forEach(bs => {
-        if (bs.alive) evaluateTarget(bs.x, bs.y, 19);
+        if (bs.alive) evaluateTarget(bs.x, bs.y, 19, false);
       });
     }
     return bestAngle;
@@ -530,7 +533,7 @@
           x: player.x, y: player.y,
           vx: Math.cos(ang) * 10, vy: Math.sin(ang) * 10,
           dmg: STAGES[player.stage].dmg * 2.4 * (1 + player.rebirths * 0.4),
-          owner: myId, ownerStage: player.stage, isPlayer: true, isHoming: true,
+          owner: myId, ownerStage: player.stage, isPlayer: true, inArena: inChampionsArena, isHoming: true,
           color: "#fb923c", r: 9, life: 130
         };
         bullets.push(bObj);
@@ -543,7 +546,7 @@
         mines.push({
           x: player.x + i * 45, y: player.y + (Math.abs(i) * 15),
           dmg: STAGES[player.stage].dmg * 3.0 * (1 + player.rebirths * 0.4),
-          owner: myId, ownerStage: player.stage, expiresAt: now + 35000, pulse: Math.random() * 5
+          owner: myId, ownerStage: player.stage, inArena: inChampionsArena, expiresAt: now + 35000, pulse: Math.random() * 5
         });
       }
     } else if (item.id === "freeze") {
@@ -551,14 +554,14 @@
       showBanner("❄️ موجة تجميد للأعداء القريبين!");
       shockwaves.push({ x: player.x, y: player.y, r: 20, maxR: LOCAL_RANGE, color: "#38bdf8", alpha: 0.9 });
       bots.forEach(b => {
-        if (!getActiveSafeZone(b.x, b.y, b.stage) && Math.hypot(b.x - player.x, b.y - player.y) <= LOCAL_RANGE) {
+        if (Boolean(b.inArena) === Boolean(inChampionsArena) && !getActiveSafeZone(b.x, b.y, b.stage, b.inArena) && Math.hypot(b.x - player.x, b.y - player.y) <= LOCAL_RANGE) {
           b.frozenUntil = now + 4500;
         }
       });
       if (isOnline) {
         Object.keys(activeRemotes).forEach(pid => {
           const rp = activeRemotes[pid];
-          if (!getActiveSafeZone(rp.x, rp.y, rp.stage || 0) && Math.hypot(rp.x - player.x, rp.y - player.y) <= LOCAL_RANGE) {
+          if (rp && typeof rp.x === "number" && !getActiveSafeZone(rp.x, rp.y, rp.stage || 0, inChampionsArena) && Math.hypot(rp.x - player.x, rp.y - player.y) <= LOCAL_RANGE) {
             const effTarget = getEffectRefForTarget(pid);
             if (effTarget) effTarget.set({ type: "freeze", until: now + 4500 });
           }
@@ -569,14 +572,14 @@
       showBanner("⏳ تبطيء زمني للأعداء القريبين!");
       shockwaves.push({ x: player.x, y: player.y, r: 20, maxR: LOCAL_RANGE, color: "#c084fc", alpha: 0.9 });
       bots.forEach(b => {
-        if (!getActiveSafeZone(b.x, b.y, b.stage) && Math.hypot(b.x - player.x, b.y - player.y) <= LOCAL_RANGE) {
+        if (Boolean(b.inArena) === Boolean(inChampionsArena) && !getActiveSafeZone(b.x, b.y, b.stage, b.inArena) && Math.hypot(b.x - player.x, b.y - player.y) <= LOCAL_RANGE) {
           b.slowedUntil = now + 5500;
         }
       });
       if (isOnline) {
         Object.keys(activeRemotes).forEach(pid => {
           const rp = activeRemotes[pid];
-          if (!getActiveSafeZone(rp.x, rp.y, rp.stage || 0) && Math.hypot(rp.x - player.x, rp.y - player.y) <= LOCAL_RANGE) {
+          if (rp && typeof rp.x === "number" && !getActiveSafeZone(rp.x, rp.y, rp.stage || 0, inChampionsArena) && Math.hypot(rp.x - player.x, rp.y - player.y) <= LOCAL_RANGE) {
             const effTarget = getEffectRefForTarget(pid);
             if (effTarget) effTarget.set({ type: "slow", until: now + 5500 });
           }
@@ -601,7 +604,8 @@
       shockwaves.push({ x: player.x, y: player.y, r: 20, maxR: 520, color: "#facc15", alpha: 0.95 });
       const waveDmg = STAGES[player.stage].dmg * 1.8;
       bots.forEach(b => {
-        if (getActiveSafeZone(b.x, b.y, b.stage)) return;
+        if (Boolean(b.inArena) !== Boolean(inChampionsArena)) return;
+        if (getActiveSafeZone(b.x, b.y, b.stage, b.inArena)) return;
         const dist = Math.hypot(b.x - player.x, b.y - player.y);
         if (dist < 520 && dist > 1) {
           const pushAng = Math.atan2(b.y - player.y, b.x - player.x);
@@ -617,8 +621,8 @@
       if (isOnline) {
         Object.keys(activeRemotes).forEach(pid => {
           const rp = activeRemotes[pid];
-          if (!rp || rp.watchingAd || rp.shield) return;
-          if (getActiveSafeZone(rp.x, rp.y, rp.stage || 0)) return;
+          if (!rp || typeof rp.x !== "number" || rp.watchingAd || rp.shield) return;
+          if (getActiveSafeZone(rp.x, rp.y, rp.stage || 0, inChampionsArena)) return;
           if (player.stage >= 14 && (rp.stage || 0) <= 7) return;
           if (Math.hypot(rp.x - player.x, rp.y - player.y) < 520) {
             const hitTarget = getHitRefForTarget(pid);
@@ -627,7 +631,7 @@
         });
       }
       for (let i = bullets.length - 1; i >= 0; i--) {
-        if (!bullets[i].isPlayer && Math.hypot(bullets[i].x - player.x, bullets[i].y - player.y) < 520) {
+        if (!bullets[i].isPlayer && Boolean(bullets[i].inArena) === Boolean(inChampionsArena) && Math.hypot(bullets[i].x - player.x, bullets[i].y - player.y) < 520) {
           bullets.splice(i, 1);
         }
       }
@@ -639,7 +643,7 @@
   }
   function activateSpecialSkill() {
     if (!gameRunning || player.watchingAd) return;
-    if (getActiveSafeZone(player.x, player.y, player.stage)) {
+    if (getActiveSafeZone(player.x, player.y, player.stage, inChampionsArena)) {
       showBanner("🛡️ لا يمكن استخدام الأسلحة داخل الملاذ الآمن!");
       return;
     }
@@ -660,7 +664,7 @@
         x: player.x, y: player.y,
         vx: Math.cos(aimAng) * 15, vy: Math.sin(aimAng) * 15,
         dmg: st.dmg * 2.8 * mult,
-        owner: myId, ownerStage: player.stage, isPlayer: true, color: player.skinColor, r: 12, life: 85
+        owner: myId, ownerStage: player.stage, isPlayer: true, inArena: inChampionsArena, color: player.skinColor, r: 12, life: 85
       };
       bullets.push(bObj);
       broadcastBullet(bObj);
@@ -670,7 +674,7 @@
       player.hp = Math.min(player.maxHp, player.hp + player.maxHp * 0.22);
       shockwaves.push({ x: player.x, y: player.y, r: 15, maxR: 420, color: "#00f2fe", alpha: 0.85 });
       bots.forEach(b => {
-        if (!getActiveSafeZone(b.x, b.y, b.stage) && Math.hypot(b.x - player.x, b.y - player.y) < 420) {
+        if (Boolean(b.inArena) === Boolean(inChampionsArena) && !getActiveSafeZone(b.x, b.y, b.stage, b.inArena) && Math.hypot(b.x - player.x, b.y - player.y) < 420) {
           b.slowedUntil = now + 3500;
         }
       });
@@ -685,7 +689,7 @@
           x: player.x, y: player.y,
           vx: Math.cos(ang) * 14, vy: Math.sin(ang) * 14,
           dmg: st.dmg * 1.4 * mult,
-          owner: myId, ownerStage: player.stage, isPlayer: true, color: player.skinColor, r: 7, life: 75
+          owner: myId, ownerStage: player.stage, isPlayer: true, inArena: inChampionsArena, color: player.skinColor, r: 7, life: 75
         };
         bullets.push(bObj);
         broadcastBullet(bObj);
@@ -700,7 +704,7 @@
           x: player.x, y: player.y,
           vx: Math.cos(ang) * 13, vy: Math.sin(ang) * 13,
           dmg: st.dmg * 1.5 * mult,
-          owner: myId, ownerStage: player.stage, isPlayer: true, color: player.skinColor, r: 8, life: 70
+          owner: myId, ownerStage: player.stage, isPlayer: true, inArena: inChampionsArena, color: player.skinColor, r: 8, life: 70
         };
         bullets.push(bObj);
         broadcastBullet(bObj);
@@ -723,7 +727,7 @@
 
     const activeRemotes = getActiveRemoteMap();
     const hasNearbyHuman = Object.values(activeRemotes).some(rp =>
-      Math.hypot(rp.x - bObj.x, rp.y - bObj.y) < 2200
+      rp && typeof rp.x === "number" && Math.hypot(rp.x - bObj.x, rp.y - bObj.y) < 2200
     );
     if (!hasNearbyHuman) return;
 
@@ -826,21 +830,28 @@
   function updateKingBanner() {
     const kb = document.getElementById("king-banner");
     if (kb) {
-      kb.innerText = `👑 ملك اللعبة الحالي: ${globalKing.name} ⭐${globalKing.stars} (دفاعات: ${globalKing.defenses})`;
+      if (!globalKing || globalKing.uid === "none" || !globalKing.name) {
+        kb.innerText = `👑 عرش اللعبة شاغر! اجمع 3 نجوم ⭐ في مستوى 20 لتصبح أول ملك!`;
+      } else {
+        kb.innerText = `👑 ملك اللعبة الحالي: ${globalKing.name} ⭐${globalKing.stars || 3} (دفاعات: ${globalKing.defenses || 0})`;
+      }
     }
   }
 
   function fireSmartBullet(shooter, isPlayer) {
     const now = Date.now();
-    if (inChampionsArena && now < arenaPrepUntil) return;
+    const shooterInArena = isPlayer ? inChampionsArena : Boolean(shooter.inArena);
+    if (shooterInArena && now < (isPlayer ? arenaPrepUntil : (shooter.arenaPrepUntil || 0))) return;
     if (isPlayer && player.watchingAd) return;
-    if (getActiveSafeZone(shooter.x, shooter.y, shooter.stage)) return;
+    if (getActiveSafeZone(shooter.x, shooter.y, shooter.stage, shooterInArena)) return;
 
     const st = STAGES[shooter.stage];
-    const mult = isPlayer ? (1 + player.rebirths * 0.4) : 1;
+    const mult = isPlayer ? (1 + player.rebirths * 0.4) : (1 + (shooter.rebirths || 0) * 0.4);
     const dmg = st.dmg * mult;
     const spd = 11.5 + shooter.stage * 0.2;
-    const col = isPlayer ? (player.rebirths > 0 ? "#fbbf24" : player.skinColor) : st.color;
+    const col = isPlayer
+      ? (player.rebirths > 0 ? "#fbbf24" : player.skinColor)
+      : ((shooter.rebirths || 0) > 0 ? "#fbbf24" : st.color);
     const ownerIdentifier = isPlayer ? myId : shooter.id;
 
     let baseAim = shooter.angle;
@@ -856,7 +867,7 @@
         vx: Math.cos(ang) * spd,
         vy: Math.sin(ang) * spd,
         dmg, owner: ownerIdentifier, ownerStage: shooter.stage,
-        isPlayer, isBot: !isPlayer, color: col, r: rSize, life: 75
+        isPlayer, isBot: !isPlayer, inArena: shooterInArena, color: col, r: rSize, life: 75
       };
       bullets.push(bObj);
       if (isPlayer) broadcastBullet(bObj);
@@ -937,44 +948,72 @@
   }
   const BOT_NAMES = ["صقر السماء", "كابتن عمر", "الذئب", "الجوكر", "النمر الأسود", "فارس", "الأمير", "الشبح", "النسر", "الأسطورة", "رعد", "برق", "كاسر", "القناص"];
 
-  function spawnBot(isEliteChampion = false, customX = null, customY = null) {
-    const stg = isEliteChampion ? 19 : Math.max(0, Math.min(STAGES.length - 1, player.stage + Math.floor(Math.random() * 5) - 2));
+  function spawnBot(customX = null, customY = null) {
+    // البوت مستقل تماماً: يبدأ دائماً من المستوى 1 (stage 0) مثل أي لاعب جديد
+    const stg = 0;
     const st = STAGES[stg];
-    let bx = customX !== null ? customX : (250 + Math.random() * (WORLD_WIDTH - 500));
+    let bx = customX !== null ? customX : (250 + Math.random() * 2100);
     const gy = getTerrainY(bx);
     let by = customY !== null ? customY : (gy - st.size * 0.45);
-    if (customY === null && !isEliteChampion) {
-      if (st.env === "sea") by = Math.max(SEA_LEVEL + 60, gy - 80);
-      else if (st.env === "air" || st.env === "space") by = 220 + Math.random() * 750;
-    }
     return {
       id: "bot_" + Math.random().toString(36).substring(2, 9),
-      name: isEliteChampion ? "🛡️ حارس_العرش" : BOT_NAMES[Math.floor(Math.random() * BOT_NAMES.length)],
+      name: BOT_NAMES[Math.floor(Math.random() * BOT_NAMES.length)],
       x: bx, y: by, vx: 0, vy: 0, angle: 0, facing: 1, grounded: false,
-      stage: stg, hp: isEliteChampion ? st.hp * 1.4 : st.hp, maxHp: isEliteChampion ? st.hp * 1.4 : st.hp,
-      xp: 0, score: (stg + 1) * 180, stars: isEliteChampion ? 3 : 0, isElite: isEliteChampion,
+      stage: stg, rebirths: 0, hp: st.hp, maxHp: st.hp,
+      xp: 0, score: 0, stars: 0,
+      inArena: false, arenaPrepUntil: 0, arenaEnteredAt: 0,
       lastShot: 0, aiTimer: 0, targetAngle: 0, strafeDir: Math.random() < 0.5 ? 1 : -1,
       oxygen: 100, crateBag: [], lastSkillAt: 0,
       frozenUntil: 0, slowedUntil: 0, shieldUntil: 0
     };
   }
 
+  function checkBotProgression(bot) {
+    // 1. التطور الطبيعي للبوت من مستوى 1 حتى 20
+    while (bot.stage < STAGES.length - 1 && bot.xp >= STAGES[bot.stage].xp) {
+      bot.xp -= STAGES[bot.stage].xp;
+      bot.stage++;
+      const st = STAGES[bot.stage];
+      bot.maxHp = Math.round(st.hp * (1 + (bot.rebirths || 0) * 0.5));
+      bot.hp = bot.maxHp;
+      bot.oxygen = 100;
+    }
+
+    // 2. الترقية الذهبية للبوت (Rebirth) عند امتلاء خبرة مستوى 20
+    if (bot.stage === 19 && bot.xp >= STAGES[19].xp && (bot.rebirths || 0) < 3 && !bot.inArena) {
+      bot.rebirths = (bot.rebirths || 0) + 1;
+      bot.stars = 0;
+      bot.xp = 0;
+      if (bot.rebirths === 1) bot.stage = 13;
+      else if (bot.rebirths === 2) bot.stage = 15;
+      else bot.stage = 17;
+
+      const st = STAGES[bot.stage];
+      bot.maxHp = Math.round(st.hp * (1 + bot.rebirths * 0.5));
+      bot.hp = bot.maxHp;
+      spawnExplosion(bot.x, bot.y, "#fbbf24", 18);
+    }
+  }
+
   function balanceBotsWithHumans() {
-    if (inChampionsArena || !gameRunning) return;
+    if (!gameRunning) return;
     const humanCount = Object.keys(remotePlayers).length + 1;
     const targetBotCount = Math.max(0, MAX_ROOM_PLAYERS - humanCount);
 
     while (bots.length > targetBotCount) {
-      let farthestIdx = 0;
+      let removeIdx = -1;
       let maxD = -1;
       for (let i = 0; i < bots.length; i++) {
+        // لا نحذف بوتاً يقاتل في الساحة أو يحمل لقب الملك
+        if (bots[i].inArena || bots[i].id === globalKing.uid) continue;
         const d = Math.hypot(bots[i].x - player.x, bots[i].y - player.y);
         if (d > maxD) {
           maxD = d;
-          farthestIdx = i;
+          removeIdx = i;
         }
       }
-      bots.splice(farthestIdx, 1);
+      if (removeIdx === -1) break;
+      bots.splice(removeIdx, 1);
     }
 
     while (bots.length < targetBotCount) {
@@ -1001,6 +1040,7 @@
       let dangerPenalty = 0;
 
       bots.forEach(b => {
+        if (b.inArena) return;
         const d = Math.hypot(b.x - cx, b.y - cy);
         if (d < minDist) minDist = d;
         if (d < 650 && b.stage > targetStage) dangerPenalty += 5000;
@@ -1021,6 +1061,55 @@
     return { x: bestX, y: bestY };
   }
 
+  function sendBotToArena(bot, isDefending = false) {
+    bot.inArena = true;
+    bot.arenaPrepUntil = Date.now() + 3000;
+    bot.arenaEnteredAt = Date.now();
+    bot.shieldUntil = Date.now() + 4500;
+    bot.x = isDefending ? 6300 : (4300 + Math.random() * 1800);
+    bot.y = 550 + Math.random() * 350;
+    bot.vx = 0;
+    bot.vy = 0;
+    bot.hp = bot.maxHp;
+    bot.oxygen = 100;
+  }
+
+  function handleKingChallenge(challengerId, challengerName, isBotChallenger) {
+    // إذا كان هناك ملك بوت حالياً في العالم، يستقبل استدعاء الدفاع مثل اللاعب البشري
+    if (globalKing.uid && globalKing.uid.startsWith("bot_")) {
+      const kingBot = bots.find(b => b.id === globalKing.uid);
+      if (botDefenseTimer) clearTimeout(botDefenseTimer);
+
+      if (kingBot && kingBot.hp > 0 && !kingBot.inArena) {
+        if (!isBotChallenger) {
+          showBanner(`⏳ تم استدعاء الملك (${kingBot.name}) للدفاع عن عرشه أمامك...`, "linear-gradient(135deg, #7c3aed, #db2777)");
+        }
+        botDefenseTimer = setTimeout(() => {
+          // البوت يقرر الدفاع بنسبة 80% أو التنازل بنسبة 20%
+          const acceptsDefense = Math.random() < 0.80 && kingBot.hp > 0;
+          if (acceptsDefense) {
+            sendBotToArena(kingBot, true);
+            if (!isBotChallenger) {
+              showBanner(`🛡️ الملك (${kingBot.name}) قبل التحدي ودخل الساحة لمواجهتك!`, "linear-gradient(135deg, #dc2626, #991b1b)");
+            }
+          } else {
+            if (kingRef) kingRef.set({ uid: "none", name: "لا يوجد ملك بعد", stars: 0, defenses: 0 });
+            globalKing = { uid: "none", name: "لا يوجد ملك بعد", stars: 0, defenses: 0, isPlayer: false };
+            updateKingBanner();
+            if (!isBotChallenger) {
+              showBanner(`🏳️ الملك (${kingBot.name}) تنازل عن العرش! انتظر ثوانٍ للتتويج...`, "linear-gradient(135deg, #059669, #047857)");
+            }
+          }
+        }, 2500);
+      } else {
+        // البوت الملك مات مسبقاً أو غير موجود: يصبح العرش شاغراً فوراً
+        if (kingRef) kingRef.set({ uid: "none", name: "لا يوجد ملك بعد", stars: 0, defenses: 0 });
+        globalKing = { uid: "none", name: "لا يوجد ملك بعد", stars: 0, defenses: 0, isPlayer: false };
+        updateKingBanner();
+      }
+    }
+  }
+
   function enterChampionsArena(isKingDefending = false) {
     inChampionsArena = true;
     arenaPrepUntil = Date.now() + 3000;
@@ -1028,7 +1117,6 @@
     player.shieldUntil = Math.max(player.shieldUntil, Date.now() + 4500);
     bullets.length = 0;
     mines.length = 0;
-    bots.length = 0;
 
     if (isOnline && playersRef) {
       playersRef.child(myId).remove().catch(() => {});
@@ -1053,16 +1141,16 @@
     player.hp = player.maxHp;
     player.oxygen = 100;
 
-    const botsNeeded = onlineCount >= 1 ? 0 : 1;
-    for (let i = 0; i < botsNeeded; i++) {
-      const pt = spawnPoints[(i + 1) % spawnPoints.length];
-      bots.push(spawnBot(true, pt.x, pt.y));
-    }
-
+    // لا يوجد حارس وهمي في الساحة! الساحة فارغة إلا من المتحدين والمدافع الفعلي
     syncMyPlayerData(true);
     playSfx("evo");
+
+    if (!isKingDefending) {
+      handleKingChallenge(myId, player.name, false);
+    }
+
     showBanner(
-      isKingDefending ? "🛡️ دخلت الساحة الموحدة للدفاع عن عرشك! (3ث استعداد)" : "🏆 ساحة الأبطال الموحدة! البقاء للأقوى (3ث استعداد)",
+      isKingDefending ? "🛡️ دخلت الساحة الموحدة للدفاع عن عرشك! (3ث استعداد)" : "🏆 دخلت ساحة الأبطال! بانتظار استجابة الملك أو التتويج (3ث)",
       "linear-gradient(135deg, #7c3aed, #db2777)"
     );
   }
@@ -1113,9 +1201,9 @@
       if (modal) modal.style.display = "none";
       if (kingRef) {
         kingRef.onDisconnect().cancel().catch(() => {});
-        kingRef.set({ uid: "bot_king", name: "حارس_العرش", stars: 3, defenses: 0 });
+        kingRef.set({ uid: "none", name: "لا يوجد ملك بعد", stars: 0, defenses: 0 });
       }
-      showBanner("🏳️ تنازلت عن اللقب وبقيت في غرفتك.", "linear-gradient(135deg, #475569, #1e293b)");
+      showBanner("🏳️ تنازلت عن اللقب وأصبح العرش شاغراً.", "linear-gradient(135deg, #475569, #1e293b)");
     });
   }
 
@@ -1152,7 +1240,6 @@
       showBanner(msg, "linear-gradient(135deg, #eab308, #b45309)");
     });
   }
-
   async function findAvailableRoom() {
     if (!isOnline || !db) return "room_1";
     const now = Date.now();
@@ -1201,8 +1288,9 @@
       const now = Date.now();
       remotePlayers = {};
       Object.keys(data).forEach(k => {
-        if (k !== myId && now - (data[k].ts || 0) < 12000 && !data[k].watchingAd) {
-          remotePlayers[k] = data[k];
+        const p = data[k];
+        if (k !== myId && p && typeof p.x === "number" && typeof p.y === "number" && now - (p.ts || 0) < 12000 && !p.watchingAd) {
+          remotePlayers[k] = p;
         }
       });
       balanceBotsWithHumans();
@@ -1239,7 +1327,7 @@
         bullets.push({
           x: b.x, y: b.y, vx: b.vx, vy: b.vy,
           dmg: b.dmg, owner: b.owner, ownerStage: b.ownerStage || 0,
-          isPlayer: false, isRemotePlayer: true,
+          isPlayer: false, isRemotePlayer: true, inArena: isArenaStream,
           color: b.color || "#f87171", r: b.r || 6, life: 75, isHoming: !!b.isHoming
         });
       });
@@ -1253,8 +1341,9 @@
         const now = Date.now();
         arenaPlayers = {};
         Object.keys(data).forEach(k => {
-          if (k !== myId && now - (data[k].ts || 0) < 12000 && !data[k].watchingAd) {
-            arenaPlayers[k] = data[k];
+          const p = data[k];
+          if (k !== myId && p && typeof p.x === "number" && typeof p.y === "number" && now - (p.ts || 0) < 12000 && !p.watchingAd) {
+            arenaPlayers[k] = p;
           }
         });
       });
@@ -1268,7 +1357,7 @@
         snap.ref.remove().catch(() => {});
         if (!hit || !gameRunning || player.hp <= 0 || player.watchingAd) return;
         if (Date.now() <= player.shieldUntil) return;
-        if (getActiveSafeZone(player.x, player.y, player.stage)) return;
+        if (getActiveSafeZone(player.x, player.y, player.stage, inChampionsArena)) return;
         const attackerStage = hit.ownerStage || 0;
         if (attackerStage >= 14 && player.stage <= 7) return;
         const dmgVal = hit.dmg || 20;
@@ -1292,7 +1381,7 @@
       eRef.on("value", snap => {
         const eff = snap.val();
         if (!eff || Date.now() > eff.until || player.watchingAd) return;
-        if (getActiveSafeZone(player.x, player.y, player.stage)) {
+        if (getActiveSafeZone(player.x, player.y, player.stage, inChampionsArena)) {
           eRef.remove().catch(() => {});
           return;
         }
@@ -1316,14 +1405,14 @@
           const val = snap.val();
           const wasMe = globalKing.isPlayer;
           globalKing = {
-            uid: val.uid || "bot_king",
-            name: val.name || "حارس_العرش",
-            stars: val.stars || 3,
+            uid: val.uid || "none",
+            name: val.name || "لا يوجد ملك بعد",
+            stars: val.stars || 0,
             defenses: val.defenses || 0,
             isPlayer: val.uid === myId
           };
           if (globalKing.isPlayer && !wasMe) {
-            kingRef.onDisconnect().set({ uid: "bot_king", name: "حارس_العرش", stars: 3, defenses: 0 }).catch(() => {});
+            kingRef.onDisconnect().set({ uid: "none", name: "لا يوجد ملك بعد", stars: 0, defenses: 0 }).catch(() => {});
           }
           updateKingBanner();
         }
@@ -1346,6 +1435,7 @@
       });
     }
   }
+
   let lastSync = 0;
   function syncMyPlayerData(force = false) {
     if (!isOnline || !gameRunning) return;
@@ -1367,7 +1457,7 @@
       score: Math.round(player.score),
       skinColor: player.skinColor,
       stealth: now < player.stealthUntil || player.watchingAd,
-      shield: now < player.shieldUntil || player.watchingAd || Boolean(getActiveSafeZone(player.x, player.y, player.stage)),
+      shield: now < player.shieldUntil || player.watchingAd || Boolean(getActiveSafeZone(player.x, player.y, player.stage, inChampionsArena)),
       watchingAd: player.watchingAd,
       inArena: inChampionsArena,
       ts: now
@@ -1635,7 +1725,7 @@
     if (isOnline && arenaQueueRef) arenaQueueRef.child(myId).remove().catch(() => {});
     if (wasInArena && globalKing.isPlayer && kingRef) {
       kingRef.onDisconnect().cancel().catch(() => {});
-      kingRef.set({ uid: "bot_king", name: "حارس_العرش", stars: 3, defenses: 0 });
+      kingRef.set({ uid: "none", name: "لا يوجد ملك بعد", stars: 0, defenses: 0 });
     }
 
     const survivedSec = Math.floor((Date.now() - player.startTime) / 1000);
@@ -1676,9 +1766,10 @@
   function applyRealisticPhysics(ent, isPlayer, moveX, moveY, speedMult) {
     const st = STAGES[ent.stage];
     const inWater = ent.y > SEA_LEVEL;
+    const entityInArena = isPlayer ? inChampionsArena : Boolean(ent.inArena);
 
     if (Math.abs(moveX) > 0.08) {
-      const waterPenalty = (inWater && (st.env === "infantry" || st.env === "tank")) ? 0.65 : 1.0;
+      const waterPenalty = (inWater && !entityInArena && (st.env === "infantry" || st.env === "tank")) ? 0.65 : 1.0;
       ent.vx += (moveX * st.speed * waterPenalty * speedMult - ent.vx) * 0.28;
       ent.facing = moveX > 0 ? 1 : -1;
     } else {
@@ -1686,7 +1777,7 @@
     }
 
     if (st.env === "infantry") {
-      if (inChampionsArena) {
+      if (entityInArena) {
         const arenaFloor = 1350;
         ent.vy += 0.65;
         ent.x += ent.vx;
@@ -1710,7 +1801,7 @@
         ent.y += ent.vy;
       }
     } else if (st.env === "tank") {
-      if (inChampionsArena) {
+      if (entityInArena) {
         const arenaFloor = 1350;
         ent.vy += 0.75;
         ent.x += ent.vx;
@@ -1735,7 +1826,7 @@
         ent.y += ent.vy;
       }
     } else if (st.env === "amphib") {
-      if (inWater) {
+      if (inWater && !entityInArena) {
         ent.vy += (moveY * st.speed * speedMult - ent.vy) * 0.25;
       } else {
         ent.vy += 0.68;
@@ -1743,7 +1834,7 @@
       ent.x += ent.vx;
       ent.y += ent.vy;
     } else if (st.env === "sea") {
-      if (inWater || inChampionsArena) {
+      if (inWater || entityInArena) {
         ent.vy += (moveY * st.speed * speedMult - ent.vy) * 0.25;
       } else {
         ent.vy += 0.55;
@@ -1757,13 +1848,13 @@
       ent.x += ent.vx;
       ent.y += ent.vy;
     } else {
-      const waterSlow = (inWater && !inChampionsArena) ? 0.58 : 1.0;
+      const waterSlow = (inWater && !entityInArena) ? 0.58 : 1.0;
       ent.vy += (moveY * st.speed * waterSlow * speedMult - ent.vy) * 0.25;
       ent.x += ent.vx;
       ent.y += ent.vy;
     }
 
-    if (!inChampionsArena) {
+    if (!entityInArena) {
       for (let i = 0; i < SAFE_ZONES.length; i++) {
         const sz = SAFE_ZONES[i];
         if (ent.stage > sz.maxStage) {
@@ -1788,8 +1879,8 @@
       }
     }
 
-    const minX = inChampionsArena ? 3800 : 60;
-    const maxX = inChampionsArena ? 6800 : (WORLD_WIDTH - 60);
+    const minX = entityInArena ? 3800 : 60;
+    const maxX = entityInArena ? 6800 : (WORLD_WIDTH - 60);
     ent.x = Math.max(minX, Math.min(maxX, ent.x));
     ent.y = Math.max(80, Math.min(WORLD_HEIGHT - 60, ent.y));
   }
@@ -1845,7 +1936,7 @@
 
       applyRealisticPhysics(player, true, moveX, moveY, speedMult);
 
-      const mySafeZone = getActiveSafeZone(player.x, player.y, player.stage);
+      const mySafeZone = getActiveSafeZone(player.x, player.y, player.stage, inChampionsArena);
       if (mySafeZone && !player.wasInSafeZone) {
         player.wasInSafeZone = true;
         showBanner(`${mySafeZone.name} - أنت محمي بالكامل!`);
@@ -1903,14 +1994,16 @@
         if (now < player.autoFireUntil) {
           let nearest = null, minD = 750;
           bots.forEach(b => {
-            if (getActiveSafeZone(b.x, b.y, b.stage)) return;
+            if (Boolean(b.inArena) !== Boolean(inChampionsArena)) return;
+            if (getActiveSafeZone(b.x, b.y, b.stage, b.inArena)) return;
             if (player.stage >= 14 && b.stage <= 7) return;
             const d = Math.hypot(b.x - player.x, b.y - player.y);
             if (d < minD) { minD = d; nearest = b; }
           });
           Object.values(activeRemotes).forEach(rp => {
+            if (!rp || typeof rp.x !== "number" || typeof rp.y !== "number") return;
             if (rp.stealth || rp.watchingAd) return;
-            if (getActiveSafeZone(rp.x, rp.y, rp.stage || 0)) return;
+            if (getActiveSafeZone(rp.x, rp.y, rp.stage || 0, inChampionsArena)) return;
             if (player.stage >= 14 && (rp.stage || 0) <= 7) return;
             const d = Math.hypot(rp.x - player.x, rp.y - player.y);
             if (d < minD) { minD = d; nearest = rp; }
@@ -1997,12 +2090,13 @@
         if (!player.watchingAd && distToPlayer < 1100) activeBoss = bs;
 
         let bossTarget = null, minBT = 950;
-        if (!player.watchingAd && now > player.stealthUntil && !getActiveSafeZone(player.x, player.y, player.stage) && distToPlayer < minBT) {
+        if (!player.watchingAd && now > player.stealthUntil && !getActiveSafeZone(player.x, player.y, player.stage, false) && distToPlayer < minBT) {
           minBT = distToPlayer;
           bossTarget = player;
         }
         bots.forEach(b => {
-          if (getActiveSafeZone(b.x, b.y, b.stage)) return;
+          if (b.inArena) return;
+          if (getActiveSafeZone(b.x, b.y, b.stage, false)) return;
           const db = Math.hypot(b.x - bs.x, b.y - bs.y);
           if (db < minBT) { minBT = db; bossTarget = b; }
         });
@@ -2015,7 +2109,7 @@
               bullets.push({
                 x: bs.x, y: bs.y,
                 vx: Math.cos(ang + k * 0.18) * 9, vy: Math.sin(ang + k * 0.18) * 9,
-                dmg: 45, owner: "boss", isPlayer: false, isBoss: true, color: "#00f2fe", r: 9, life: 95
+                dmg: 45, owner: "boss", isPlayer: false, isBoss: true, inArena: false, color: "#00f2fe", r: 9, life: 95
               });
             }
           } else if (bs.id === "dragon" && now - bs.lastShot > 1450) {
@@ -2025,7 +2119,7 @@
               bullets.push({
                 x: bs.x, y: bs.y,
                 vx: Math.cos(ang + k * 0.22) * 10, vy: Math.sin(ang + k * 0.22) * 10,
-                dmg: 85, owner: "boss", isPlayer: false, isBoss: true, color: "#f97316", r: 11, life: 100
+                dmg: 85, owner: "boss", isPlayer: false, isBoss: true, inArena: false, color: "#f97316", r: 11, life: 100
               });
             }
           } else if (bs.id === "ufo" && now - bs.lastShot > 1300) {
@@ -2036,7 +2130,7 @@
               bullets.push({
                 x: bs.x, y: bs.y,
                 vx: Math.cos(ang) * 10.5, vy: Math.sin(ang) * 10.5,
-                dmg: 140, owner: "boss", isPlayer: false, isBoss: true, color: "#e879f9", r: 12, life: 110
+                dmg: 140, owner: "boss", isPlayer: false, isBoss: true, inArena: false, color: "#e879f9", r: 12, life: 110
               });
             }
           }
@@ -2085,7 +2179,7 @@
       if (now > m.expiresAt) { mines.splice(i, 1); continue; }
       let detonated = false;
       bots.forEach(b => {
-        if (!detonated && !getActiveSafeZone(b.x, b.y, b.stage) && Math.hypot(b.x - m.x, b.y - m.y) < 65) {
+        if (!detonated && Boolean(b.inArena) === Boolean(m.inArena) && !getActiveSafeZone(b.x, b.y, b.stage, b.inArena) && Math.hypot(b.x - m.x, b.y - m.y) < 65) {
           if (!((m.ownerStage || 0) >= 14 && b.stage <= 7)) {
             b.hp -= m.dmg;
             b.lastHitBy = m.owner;
@@ -2100,8 +2194,8 @@
       if (!detonated && isOnline) {
         Object.keys(activeRemotes).forEach(pid => {
           const rp = activeRemotes[pid];
-          if (!detonated && rp && !rp.watchingAd && !rp.shield && Math.hypot(rp.x - m.x, rp.y - m.y) < 65) {
-            if (!getActiveSafeZone(rp.x, rp.y, rp.stage || 0) && !((m.ownerStage || 0) >= 14 && (rp.stage || 0) <= 7)) {
+          if (!detonated && rp && typeof rp.x === "number" && !rp.watchingAd && !rp.shield && Math.hypot(rp.x - m.x, rp.y - m.y) < 65) {
+            if (!getActiveSafeZone(rp.x, rp.y, rp.stage || 0, inChampionsArena) && !((m.ownerStage || 0) >= 14 && (rp.stage || 0) <= 7)) {
               const hitTarget = getHitRefForTarget(pid);
               if (hitTarget) hitTarget.push({ dmg: Math.round(m.dmg), from: m.owner, ownerStage: m.ownerStage || 0 });
               spawnFloatingText(rp.x, rp.y - 25, `-${Math.round(m.dmg)}`, "#ef4444", 17);
@@ -2110,7 +2204,7 @@
           }
         });
       }
-      if (!inChampionsArena) {
+      if (!inChampionsArena && !m.inArena) {
         bosses.forEach(bs => {
           if (!detonated && bs.alive && Math.hypot(bs.x - m.x, bs.y - m.y) < bs.size * 0.7) {
             bs.hp -= m.dmg;
@@ -2136,14 +2230,16 @@
       if (b.isHoming && b.isPlayer) {
         let target = null, minD = 750;
         bots.forEach(bot => {
-          if (getActiveSafeZone(bot.x, bot.y, bot.stage)) return;
+          if (Boolean(bot.inArena) !== Boolean(inChampionsArena)) return;
+          if (getActiveSafeZone(bot.x, bot.y, bot.stage, bot.inArena)) return;
           if (player.stage >= 14 && bot.stage <= 7) return;
           const d = Math.hypot(bot.x - b.x, bot.y - b.y);
           if (d < minD) { minD = d; target = bot; }
         });
         Object.values(activeRemotes).forEach(rp => {
+          if (!rp || typeof rp.x !== "number" || typeof rp.y !== "number") return;
           if (rp.stealth || rp.watchingAd || rp.shield) return;
-          if (getActiveSafeZone(rp.x, rp.y, rp.stage || 0)) return;
+          if (getActiveSafeZone(rp.x, rp.y, rp.stage || 0, inChampionsArena)) return;
           if (player.stage >= 14 && (rp.stage || 0) <= 7) return;
           const d = Math.hypot(rp.x - b.x, rp.y - b.y);
           if (d < minD) { minD = d; target = rp; }
@@ -2169,7 +2265,7 @@
       b.x += b.vx;
       b.y += b.vy;
 
-      if (!inChampionsArena) {
+      if (!b.inArena) {
         let blockedByDome = false;
         for (let s = 0; s < SAFE_ZONES.length; s++) {
           const sz = SAFE_ZONES[s];
@@ -2185,9 +2281,9 @@
       let hit = false;
       const shooterStage = b.ownerStage || 0;
 
-      if (!b.isPlayer && !player.watchingAd && Math.hypot(player.x - b.x, player.y - b.y) < st.size * 0.55 + b.r) {
+      if (!b.isPlayer && Boolean(b.inArena) === Boolean(inChampionsArena) && !player.watchingAd && Math.hypot(player.x - b.x, player.y - b.y) < st.size * 0.55 + b.r) {
         const protectedNewbie = !b.isBoss && shooterStage >= 14 && player.stage <= 7;
-        const inSafe = Boolean(getActiveSafeZone(player.x, player.y, player.stage));
+        const inSafe = Boolean(getActiveSafeZone(player.x, player.y, player.stage, inChampionsArena));
         if (!inSafe && !protectedNewbie && now > player.shieldUntil && !(inChampionsArena && now < arenaPrepUntil)) {
           player.hp -= b.dmg;
           screenShake = 5;
@@ -2205,11 +2301,12 @@
         for (let j = 0; j < bots.length; j++) {
           const bot = bots[j];
           if (b.owner === bot.id) continue;
+          if (Boolean(b.inArena) !== Boolean(bot.inArena)) continue;
           const bst = STAGES[bot.stage];
           if (Math.hypot(bot.x - b.x, bot.y - b.y) < bst.size * 0.6 + b.r) {
             const protectedNewbie = !b.isBoss && shooterStage >= 14 && bot.stage <= 7;
-            const inSafe = Boolean(getActiveSafeZone(bot.x, bot.y, bot.stage));
-            if (!inSafe && !protectedNewbie) {
+            const inSafe = Boolean(getActiveSafeZone(bot.x, bot.y, bot.stage, bot.inArena));
+            if (!inSafe && !protectedNewbie && !(bot.inArena && now < (bot.arenaPrepUntil || 0))) {
               bot.hp -= b.dmg;
               bot.lastHitBy = b.owner;
               if (b.isPlayer) spawnFloatingText(bot.x, bot.y - 25, `-${Math.round(b.dmg)}`, b.isHoming ? "#fb923c" : "#fef08a");
@@ -2221,7 +2318,7 @@
         }
       }
 
-      if (!hit && !inChampionsArena && !b.isBoss) {
+      if (!hit && !b.inArena && !b.isBoss) {
         bosses.forEach(bs => {
           if (!hit && bs.alive && Math.hypot(bs.x - b.x, bs.y - b.y) < bs.size * 0.65 + b.r) {
             bs.hp -= b.dmg;
@@ -2239,8 +2336,8 @@
       if (!hit && b.isPlayer && isOnline) {
         Object.keys(activeRemotes).forEach(pid => {
           const rp = activeRemotes[pid];
-          if (rp.watchingAd) return;
-          if (getActiveSafeZone(rp.x, rp.y, rp.stage || 0)) return;
+          if (!rp || typeof rp.x !== "number" || rp.watchingAd) return;
+          if (getActiveSafeZone(rp.x, rp.y, rp.stage || 0, inChampionsArena)) return;
           if (player.stage >= 14 && (rp.stage || 0) <= 7) return;
           if (!rp.shield && Math.hypot(rp.x - b.x, rp.y - b.y) < 42 + b.r) {
             const hitTarget = getHitRefForTarget(pid);
@@ -2272,9 +2369,9 @@
 
       const bInWater = b.y > SEA_LEVEL;
       const bOutOfSea = b.y < SEA_LEVEL - 25;
-      const bSafeZone = getActiveSafeZone(b.x, b.y, b.stage);
+      const bSafeZone = getActiveSafeZone(b.x, b.y, b.stage, b.inArena);
 
-      if (!inChampionsArena && !bSafeZone) {
+      if (!b.inArena && !bSafeZone) {
         if (bInWater && (bst.env === "infantry" || bst.env === "tank" || bst.env === "air")) {
           b.oxygen = Math.max(0, (b.oxygen ?? 100) - 0.22);
           if (b.oxygen <= 0) b.hp -= 0.4;
@@ -2304,10 +2401,11 @@
       }
 
       let nearestTarget = null;
-      let minTargetDist = inChampionsArena ? 2400 : 780;
+      let minTargetDist = b.inArena ? 2400 : 780;
 
-      const considerCandidate = (cand, candStage, candX, candY) => {
-        if (getActiveSafeZone(candX, candY, candStage)) return;
+      const considerCandidate = (cand, candStage, candX, candY, candInArena) => {
+        if (Boolean(b.inArena) !== Boolean(candInArena)) return;
+        if (getActiveSafeZone(candX, candY, candStage, candInArena)) return;
         if (b.stage >= 14 && candStage <= 7) return;
         const d = Math.hypot(candX - b.x, candY - b.y);
         if (d < minTargetDist) {
@@ -2317,38 +2415,34 @@
       };
 
       if (!player.watchingAd && now > player.stealthUntil && now > player.shieldUntil) {
-        considerCandidate(player, player.stage, player.x, player.y);
+        considerCandidate(player, player.stage, player.x, player.y, inChampionsArena);
       }
       Object.values(activeRemotes).forEach(rp => {
+        if (!rp || typeof rp.x !== "number" || typeof rp.y !== "number") return;
         if (rp.stealth || rp.watchingAd || rp.shield) return;
-        considerCandidate(rp, rp.stage || 0, rp.x, rp.y);
+        considerCandidate(rp, rp.stage || 0, rp.x, rp.y, inChampionsArena);
       });
       for (let j = 0; j < bots.length; j++) {
         if (i === j) continue;
         const other = bots[j];
         if (now <= (other.shieldUntil || 0)) continue;
-        considerCandidate(other, other.stage, other.x, other.y);
+        considerCandidate(other, other.stage, other.x, other.y, other.inArena);
       }
-      if (!inChampionsArena && b.stage >= 7) {
+      if (!b.inArena && b.stage >= 7) {
         bosses.forEach(bs => {
-          if (bs.alive) considerCandidate(bs, 19, bs.x, bs.y);
+          if (bs.alive) considerCandidate(bs, 19, bs.x, bs.y, false);
         });
       }
 
-      if (!inChampionsArena) {
+      if (!b.inArena) {
         for (let k = orbs.length - 1; k >= 0; k--) {
           const o = orbs[k];
           if (Math.hypot(o.x - b.x, o.y - b.y) < bst.size + o.r + 12) {
             if (orbs.length > BASE_ORBS) orbs.splice(k, 1);
             else orbs[k] = spawnOrb();
-            b.xp += o.val * 0.85;
+            b.xp += o.val * 1.45;
             b.score += o.val;
-            while (b.stage < STAGES.length - 1 && b.xp >= STAGES[b.stage].xp) {
-              b.xp -= STAGES[b.stage].xp;
-              b.stage++;
-              b.maxHp = STAGES[b.stage].hp;
-              b.hp = b.maxHp;
-            }
+            checkBotProgression(b);
           }
         }
         for (let c = crates.length - 1; c >= 0; c--) {
@@ -2363,15 +2457,16 @@
               if (b.crateBag.length < 3) b.crateBag.push(cr.type);
               b.hp = Math.min(b.maxHp, b.hp + b.maxHp * 0.15);
             }
-            b.xp += 120;
+            b.xp += 150;
+            checkBotProgression(b);
             crates[c] = spawnCrate();
           }
         }
       }
 
       let moveX = 0, moveY = 0;
-      const needsAir = !inChampionsArena && bInWater && (bst.env === "infantry" || bst.env === "tank" || bst.env === "air") && b.oxygen < 65;
-      const needsSea = !inChampionsArena && bOutOfSea && bst.env === "sea" && b.oxygen < 75;
+      const needsAir = !b.inArena && bInWater && (bst.env === "infantry" || bst.env === "tank" || bst.env === "air") && b.oxygen < 65;
+      const needsSea = !b.inArena && bOutOfSea && bst.env === "sea" && b.oxygen < 75;
       const isLowHp = b.hp < b.maxHp * 0.30;
 
       if (needsAir) {
@@ -2382,7 +2477,7 @@
         moveX = b.x < 5000 ? 1 : -1;
         moveY = 0.8;
         b.targetAngle = Math.atan2(moveY, moveX);
-      } else if (isLowHp && !inChampionsArena) {
+      } else if (isLowHp && !b.inArena) {
         let bestZone = null, minZD = 1600;
         SAFE_ZONES.forEach(sz => {
           if (b.stage <= sz.maxStage) {
@@ -2413,7 +2508,7 @@
           b.strafeDir *= -1;
         }
 
-        if (targetStage >= b.stage + 3 && !inChampionsArena) {
+        if (targetStage >= b.stage + 3 && !b.inArena) {
           const fleeAng = Math.atan2(-dy, -dx);
           moveX = Math.cos(fleeAng);
           moveY = Math.sin(fleeAng);
@@ -2433,7 +2528,7 @@
         }
       } else {
         let lootTarget = null, minLootD = 550;
-        if (!inChampionsArena) {
+        if (!b.inArena) {
           crates.forEach(cr => {
             const dc = Math.hypot(cr.x - b.x, cr.y - b.y);
             if (dc < minLootD) { minLootD = dc; lootTarget = cr; }
@@ -2464,10 +2559,29 @@
       b.angle = b.targetAngle;
       applyRealisticPhysics(b, false, moveX, moveY, bSpdMult);
 
-      const shootR = inChampionsArena ? 1100 : 650;
+      const shootR = b.inArena ? 1100 : 650;
       if (nearestTarget && minTargetDist < shootR && now > b.frozenUntil && now - b.lastShot > bst.fireRate * 1.35) {
         b.lastShot = now;
         fireSmartBullet(b, false);
+      }
+
+      // تتويج البوت الفائز داخل ساحة الأبطال إذا انتظر 5 ثوانٍ ولم يبق منافسون
+      if (b.inArena && now > (b.arenaPrepUntil || 0) && now - (b.arenaEnteredAt || 0) > 5000) {
+        const otherArenaBots = bots.filter(ob => ob.id !== b.id && ob.inArena && ob.hp > 0);
+        const onlineArenaHumans = Object.values(arenaPlayers).filter(rp => rp && rp.hp > 0 && !rp.watchingAd);
+        const playerIsAliveInArena = inChampionsArena && player.hp > 0 && !player.watchingAd;
+        if (otherArenaBots.length === 0 && onlineArenaHumans.length === 0 && !playerIsAliveInArena) {
+          b.inArena = false;
+          b.stars = 0;
+          const safePos = findSafeSpawn(b.stage);
+          b.x = safePos.x;
+          b.y = safePos.y;
+          const newDef = globalKing.uid === b.id ? ((globalKing.defenses || 0) + 1) : 1;
+          if (kingRef) kingRef.set({ uid: b.id, name: b.name, stars: 3, defenses: newDef });
+          globalKing = { uid: b.id, name: b.name, stars: 3, defenses: newDef, isPlayer: false };
+          updateKingBanner();
+          showBanner(`👑 البوت (${b.name}) انتصر في ساحة الأبطال وتُوّج ملكاً للعبة!`, "linear-gradient(135deg, #eab308, #b45309)");
+        }
       }
 
       if (b.hp <= 0) {
@@ -2475,6 +2589,10 @@
         spawnExplosion(b.x, b.y, bst.color, 25);
         let isReverseKill = false;
         const dropInfo = getEntityDropStats(b.stage, player.stage < b.stage);
+
+        if (globalKing.uid === b.id && kingRef) {
+          kingRef.set({ uid: "none", name: "لا يوجد ملك بعد", stars: 0, defenses: 0 });
+        }
 
         if (b.lastHitBy === myId) {
           isReverseKill = player.stage < b.stage;
@@ -2505,51 +2623,47 @@
         } else if (b.lastHitBy) {
           const killerBot = bots.find(kb => kb.id === b.lastHitBy);
           if (killerBot) {
-            killerBot.xp += dropInfo.instantXp;
+            killerBot.xp += dropInfo.instantXp * 1.4;
             killerBot.score += (b.stage + 1) * 140 + dropInfo.instantXp;
-            while (killerBot.stage < STAGES.length - 1 && killerBot.xp >= STAGES[killerBot.stage].xp) {
-              killerBot.xp -= STAGES[killerBot.stage].xp;
-              killerBot.stage++;
-              killerBot.maxHp = STAGES[killerBot.stage].hp;
-              killerBot.hp = killerBot.maxHp;
-            }
-            if (killerBot.stage === 19) {
+            checkBotProgression(killerBot);
+            if (killerBot.stage === 19 && !killerBot.inArena) {
               killerBot.stars = Math.min(3, (killerBot.stars || 0) + 1);
-              if (killerBot.stars >= 3 && !inChampionsArena) {
-                killerBot.stars = 0;
-                if (globalKing.isPlayer) {
+              if (killerBot.stars >= 3 && globalKing.uid !== killerBot.id) {
+                sendBotToArena(killerBot, false);
+                if (globalKing.isPlayer && !inChampionsArena) {
                   triggerRoyalSummon(killerBot.name, killerBot.id);
-                } else if (kingRef) {
-                  kingRef.set({ uid: killerBot.id, name: killerBot.name, stars: 3, defenses: 1 });
+                } else {
+                  handleKingChallenge(killerBot.id, killerBot.name, true);
+                  if (!inChampionsArena) {
+                    showBanner(`⚔️ (${killerBot.name}) جمع 3 نجوم ودخل ساحة الأبطال للمنافسة على العرش!`, "linear-gradient(135deg, #7c3aed, #db2777)");
+                  }
                 }
               }
             }
           }
         }
 
-        if (!inChampionsArena && orbs.length < MAX_ORBS) {
+        if (!b.inArena && orbs.length < MAX_ORBS) {
           const dropCount = Math.min(dropInfo.count, MAX_ORBS - orbs.length);
           for (let k = 0; k < dropCount; k++) {
             orbs.push(spawnOrb(b.x + (Math.random() - 0.5) * 90, b.y - 20, dropInfo.val, true, true));
           }
         }
-        if (inChampionsArena) {
-          bots.splice(i, 1);
-        } else {
-          bots[i] = spawnBot();
-        }
+        // البوت يموت ويعود كبوت جديد من مستوى 1 تماماً مثل اللاعب البشري
+        bots[i] = spawnBot();
       }
     }
     if (inChampionsArena && now > arenaPrepUntil) {
-      const onlineInArena = Object.values(arenaPlayers).filter(rp => rp.hp > 0 && !rp.watchingAd).length;
-      const waitedEnough = now - arenaSoloStartAt > 8000 || onlineInArena > 0;
-      if (bots.length === 0 && onlineInArena === 0 && waitedEnough) {
+      const onlineInArena = Object.values(arenaPlayers).filter(rp => rp && rp.hp > 0 && !rp.watchingAd).length;
+      const arenaBotsAlive = bots.filter(b => b.inArena && b.hp > 0).length;
+      const waitedEnough = now - arenaSoloStartAt > 6000 || onlineInArena > 0 || arenaBotsAlive > 0;
+      if (arenaBotsAlive === 0 && onlineInArena === 0 && waitedEnough) {
         inChampionsArena = false;
         player.stars = 0;
         const newDef = globalKing.isPlayer ? (globalKing.defenses + 1) : 1;
         if (kingRef) {
           kingRef.set({ uid: myId, name: player.name, stars: 3, defenses: newDef });
-          kingRef.onDisconnect().set({ uid: "bot_king", name: "حارس_العرش", stars: 3, defenses: 0 }).catch(() => {});
+          kingRef.onDisconnect().set({ uid: "none", name: "لا يوجد ملك بعد", stars: 0, defenses: 0 }).catch(() => {});
         }
         globalKing = { uid: myId, name: player.name, stars: 3, defenses: newDef, isPlayer: true };
         updateKingBanner();
@@ -2794,6 +2908,7 @@
     }
 
     mines.forEach(m => {
+      if (Boolean(m.inArena) !== Boolean(inChampionsArena)) return;
       ctx.save();
       ctx.beginPath();
       ctx.arc(m.x, m.y, 12 + Math.sin(m.pulse) * 2, 0, Math.PI * 2);
@@ -2827,6 +2942,9 @@
     function drawEntity(ent, isMe = false, isRemote = false) {
       if (isMe && player.watchingAd) return;
       if (!isMe && (ent.stealth || ent.watchingAd)) return;
+      const entInArena = isMe ? inChampionsArena : (isRemote ? inChampionsArena : Boolean(ent.inArena));
+      if (entInArena !== inChampionsArena) return;
+
       const est = STAGES[ent.stage] || STAGES[0];
       const sp = sprites[ent.stage];
       ctx.save();
@@ -2851,7 +2969,8 @@
         }
       }
 
-      const isKing = (isMe && globalKing.isPlayer) || (isRemote && ent.uid === globalKing.uid);
+      const entId = isMe ? myId : (ent.uid || ent.id);
+      const isKing = (isMe && globalKing.isPlayer) || (entId && entId === globalKing.uid);
       const auraColor = isKing ? "#fbbf24" : (isMe ? player.skinColor : (ent.skinColor || est.color));
 
       ctx.beginPath();
@@ -2860,7 +2979,7 @@
       ctx.lineWidth = isMe || isKing ? 3 : 1.5;
       ctx.stroke();
 
-      const inSafe = Boolean(getActiveSafeZone(ent.x, ent.y, ent.stage || 0));
+      const inSafe = Boolean(getActiveSafeZone(ent.x, ent.y, ent.stage || 0, entInArena));
       if ((isMe && (now < player.shieldUntil || inSafe)) || (!isMe && (ent.shield || inSafe || now < (ent.shieldUntil || 0)))) {
         ctx.beginPath();
         ctx.arc(ent.x, ent.y, est.size * 0.95, 0, Math.PI * 2);
@@ -2893,10 +3012,12 @@
     }
 
     bots.forEach(b => {
-      if (Math.abs(b.x - camera.x) < viewMargin) drawEntity(b, false, false);
+      if (Boolean(b.inArena) === Boolean(inChampionsArena) && Math.abs(b.x - camera.x) < viewMargin) {
+        drawEntity(b, false, false);
+      }
     });
     Object.entries(activeRemotes).forEach(([uid, rp]) => {
-      if (Math.abs(rp.x - camera.x) < viewMargin) {
+      if (rp && typeof rp.x === "number" && Math.abs(rp.x - camera.x) < viewMargin) {
         drawEntity({ ...rp, uid }, false, true);
       }
     });
@@ -2928,6 +3049,7 @@
     }
 
     bullets.forEach(b => {
+      if (Boolean(b.inArena) !== Boolean(inChampionsArena)) return;
       ctx.save();
       ctx.fillStyle = b.color;
       ctx.beginPath();
@@ -3088,7 +3210,7 @@
       lastLbUpdate = now;
       const allList = [
         { name: player.name, score: player.score, isMe: true, gold: player.rebirths > 0 || globalKing.isPlayer, stars: player.stars },
-        ...bots.map(b => ({ name: b.name, score: b.score, gold: false, stars: b.stars || 0 })),
+        ...bots.map(b => ({ name: b.name, score: b.score, gold: b.id === globalKing.uid || (b.rebirths || 0) > 0, stars: b.stars || 0 })),
         ...Object.entries(activeRemotes).map(([uid, r]) => ({ name: "🌐 " + r.name, score: r.score || 0, gold: uid === globalKing.uid, stars: r.stars || 0 }))
       ];
       allList.sort((a, b) => b.score - a.score);
@@ -3118,7 +3240,7 @@
         });
       }
       Object.values(activeRemotes).forEach(rp => {
-        if (!rp.watchingAd) {
+        if (rp && typeof rp.x === "number" && !rp.watchingAd) {
           miniCtx.fillStyle = "#38bdf8";
           miniCtx.beginPath();
           miniCtx.arc((rp.x / WORLD_WIDTH) * 120, (rp.y / WORLD_HEIGHT) * 46, 2.2, 0, Math.PI * 2);
