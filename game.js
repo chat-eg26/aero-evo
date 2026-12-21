@@ -2659,7 +2659,9 @@
     if (inChampionsArena && now > arenaPrepUntil) {
       const onlineInArena = Object.values(arenaPlayers).filter(rp => rp && rp.hp > 0 && !rp.watchingAd).length;
       const arenaBotsAlive = bots.filter(b => b.inArena && b.hp > 0).length;
-      const waitedEnough = now - arenaSoloStartAt > 6000 || onlineInArena > 0 || arenaBotsAlive > 0;
+            const hasHumanKing = globalKing.uid !== "none" && !globalKing.uid.startsWith("bot_") && !globalKing.isPlayer;
+      const minWaitMs = hasHumanKing ? 16000 : 6000;
+      const waitedEnough = now - arenaSoloStartAt > minWaitMs || onlineInArena > 0 || arenaBotsAlive > 0;
       if (arenaBotsAlive === 0 && onlineInArena === 0 && waitedEnough) {
         inChampionsArena = false;
         player.stars = 0;
