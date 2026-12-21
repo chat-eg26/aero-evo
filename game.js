@@ -12,7 +12,7 @@
     appId: "1:53229291686:web:2883131137af77a5300c67",
     measurementId: "G-7DXLZN0H7P"
   };
-  let db = null;
+    let db = null;
   try {
     if (window.firebase && !firebase.apps.length) {
       firebase.initializeApp(firebaseConfig);
@@ -1159,7 +1159,7 @@
     if (!globalKing.isPlayer || inChampionsArena || !gameRunning || player.watchingAd) return;
     const modal = document.getElementById("summon-modal");
     const sText = document.getElementById("summon-text");
-    if (!modal || !sText) return;
+    if (!modal || !sText || modal.style.display === "block") return;
 
     sText.innerHTML = `المبارز (${challengerName}) دخل ساحة الأبطال! هل تريد المحافظة على اللقب؟ أمامك <span id="summon-timer">15</span> ثانية:`;
     modal.style.display = "block";
@@ -1910,7 +1910,7 @@
 
   let lastLbUpdate = 0;
   let frameTick = 0;
-  
+  let recentOnlineKills = new Set();
 
   function loop() {
     if (!gameRunning || !ctx) return;
@@ -2348,7 +2348,9 @@
             spawnFloatingText(rp.x, rp.y - 25, `-${Math.round(b.dmg)}`, "#facc15");
             const isReverseKill = player.stage < (rp.stage || 0);
             player.score += isReverseKill ? 70 : 35;
-            if ((rp.hp || 100) - b.dmg <= 0) {
+            if ((rp.hp || 100) - b.dmg <= 0 && !recentOnlineKills.has(pid)) {
+              recentOnlineKills.add(pid);
+              setTimeout(() => recentOnlineKills.delete(pid), 4000);
               const dropInfo = getEntityDropStats(rp.stage || 0, isReverseKill);
               player.xp += dropInfo.instantXp;
               player.kills++;
@@ -2437,7 +2439,7 @@
         });
       }
 
-        if (!b.inArena && frameTick % 4 === 0) {
+      if (!b.inArena && frameTick % 4 === 0) {
         for (let k = orbs.length - 1; k >= 0; k--) {
           const o = orbs[k];
           if (Math.hypot(o.x - b.x, o.y - b.y) < bst.size + o.r + 12) {
@@ -2580,7 +2582,8 @@
           b.x = safePos.x;
           b.y = safePos.y;
           const newDef = globalKing.uid === b.id ? ((globalKing.defenses || 0) + 1) : 1;
-          if (kingRef) kingRef.set({ uid: b.id, name: b.name, stars: 3, defenses: newDef });
+          const hasOnlineHumans = Object.keys(remotePlayers).length > 0 || Object.keys(arenaPlayers).length > 0;
+          if (kingRef && !hasOnlineHumans) kingRef.set({ uid: b.id, name: b.name, stars: 3, defenses: newDef });
           globalKing = { uid: b.id, name: b.name, stars: 3, defenses: newDef, isPlayer: false };
           updateKingBanner();
           showBanner(`👑 البوت (${b.name}) انتصر في ساحة الأبطال وتُوّج ملكاً للعبة!`, "linear-gradient(135deg, #eab308, #b45309)");
@@ -2659,7 +2662,7 @@
     if (inChampionsArena && now > arenaPrepUntil) {
       const onlineInArena = Object.values(arenaPlayers).filter(rp => rp && rp.hp > 0 && !rp.watchingAd).length;
       const arenaBotsAlive = bots.filter(b => b.inArena && b.hp > 0).length;
-            const hasHumanKing = globalKing.uid !== "none" && !globalKing.uid.startsWith("bot_") && !globalKing.isPlayer;
+      const hasHumanKing = globalKing.uid !== "none" && !globalKing.uid.startsWith("bot_") && !globalKing.isPlayer;
       const minWaitMs = hasHumanKing ? 16000 : 6000;
       const waitedEnough = now - arenaSoloStartAt > minWaitMs || onlineInArena > 0 || arenaBotsAlive > 0;
       if (arenaBotsAlive === 0 && onlineInArena === 0 && waitedEnough) {
@@ -3263,5 +3266,5 @@
     syncMyPlayerData(false);
   }
 
-  setInterval(() => { if (gameRunning && !player.watchingAd) saveProgress(false); }, 3000);
+  setInterval(() => { if (gameRunning && !player.watchingAd && player.hp > 0) saveProgress(false); }, 3000);
 })();
