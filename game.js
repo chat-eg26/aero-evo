@@ -1909,10 +1909,13 @@
   }
 
   let lastLbUpdate = 0;
+  let frameTick = 0;
+  
 
   function loop() {
     if (!gameRunning || !ctx) return;
     requestAnimationFrame(loop);
+    frameTick++;
     const now = Date.now();
     const st = STAGES[player.stage];
     const activeRemotes = getActiveRemoteMap();
@@ -2434,7 +2437,7 @@
         });
       }
 
-      if (!b.inArena) {
+        if (!b.inArena && frameTick % 4 === 0) {
         for (let k = orbs.length - 1; k >= 0; k--) {
           const o = orbs[k];
           if (Math.hypot(o.x - b.x, o.y - b.y) < bst.size + o.r + 12) {
