@@ -12,7 +12,7 @@
     appId: "1:53229291686:web:2883131137af77a5300c67",
     measurementId: "G-7DXLZN0H7P"
   };
-  let db = null;
+    let db = null;
   try {
     if (window.firebase && !firebase.apps.length) {
       firebase.initializeApp(firebaseConfig);
@@ -31,6 +31,8 @@
   const WORLD_HEIGHT = 2500;
   const MAX_ORBS = 450;
   const MAX_ROOM_PLAYERS = 25;
+  const MAX_PARTICLES = 120;
+  const MAX_FLOATING_TEXTS = 30;
 
   let width = window.innerWidth, height = window.innerHeight;
   function resize() {
@@ -135,7 +137,6 @@
   const savedData = JSON.parse(localStorage.getItem("aeroEvoSave") || "{}");
   const nameEl = document.getElementById("player-name");
   if (savedData.name && nameEl) nameEl.value = savedData.name;
-
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
   let audioCtx = null;
   function playSfx(type) {
@@ -252,6 +253,7 @@
 
   const rawShark = new Image(); rawShark.src = "2.webp";
   rawShark.onload = () => { sharkBossImg = removeWhiteBackground(rawShark); };
+
   const SAFE_ZONES = [
     { id: "forest_cave", name: "🛡️ كهف الغابة الآمن", x: 1300, y: 1290, r: 210, maxStage: 11, color: "#4ade80" },
     { id: "coral_grotto", name: "🛡️ مغارة الشعاب الآمنة", x: 5100, y: 1850, r: 230, maxStage: 11, color: "#38bdf8" },
@@ -281,7 +283,6 @@
     { id: "shockwave", icon: "🌪️", name: "موجة صدمة" },
     { id: "stealth", icon: "👻", name: "تمويه الشبح" }
   ];
-
   const QUEST_TEMPLATES = [
     { type: "orbs", target: 25, text: "🎯 اجمع 25 نجمة", rewardXp: 450 },
     { type: "kills", target: 3, text: "⚔️ اهزم 3 أعداء", rewardXp: 700 },
@@ -321,6 +322,7 @@
   let gameRunning = false;
   let inChampionsArena = false;
   let arenaPrepUntil = 0;
+  let arenaSoloStartAt = 0;
   let summonInterval = null;
   let camera = { x: 0, y: 0, zoom: 1.0, manualZoom: 1.0 };
   let screenShake = 0;
@@ -367,14 +369,18 @@
   let bots = [];
 
   function spawnFloatingText(x, y, text, color = "#fef08a", size = 15) {
+    if (floatingTexts.length >= MAX_FLOATING_TEXTS) floatingTexts.shift();
     floatingTexts.push({ x, y, text, color, size, vy: -1.4, alpha: 1.0 });
   }
 
   function getEntityDropStats(stageIdx, isReverseBonus = false) {
     const mult = isReverseBonus ? 1.5 : 1.0;
-    const count = Math.min(15, 4 + Math.floor(stageIdx / 2));
-    const val = Math.round((55 + stageIdx * 45) * mult);
-    return { count, val };
+    const totalXp = Math.round((260 + stageIdx * 240) * mult);
+    const instantXp = Math.round(totalXp * 0.60);
+    const groundXp = totalXp - instantXp;
+    const count = Math.min(8, Math.max(3, 2 + Math.floor(stageIdx / 3)));
+    const val = Math.max(25, Math.round(groundXp / count));
+    return { totalXp, instantXp, count, val };
   }
 
   let bosses = [
@@ -442,6 +448,59 @@
     return inChampionsArena ? arenaPlayers : remotePlayers;
   }
 
+  function getHitRefForTarget(pid) {
+    if (!isOnline) return null;
+    if (inChampionsArena) return arenaRoomRef ? arenaRoomRef.child(`hits/${pid}`) : null;
+    return roomRef ? roomRef.child(`hits/${pid}`) : null;
+  }
+  function getEffectRefForTarget(pid) {
+    if (!isOnline) return null;
+    if (inChampionsArena) return arenaRoomRef ? arenaRoomRef.child(`effects/${pid}`) : null;
+    return roomRef ? roomRef.child(`effects/${pid}`) : null;
+  }
+
+  function findSoftAimAngle(originX, originY, baseAngle, myStage, coneDeg = 28, maxDist = 750) {
+    const activeRemotes = getActiveRemoteMap();
+    const maxConeRad = (coneDeg * Math.PI) / 180;
+    let bestAngle = baseAngle;
+    let bestScore = Infinity;
+
+    const evaluateTarget = (tx, ty, tStage) => {
+      if (getActiveSafeZone(tx, ty, tStage)) return;
+      if (myStage >= 14 && tStage <= 7) return;
+      const dx = tx - originX;
+      const dy = ty - originY;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 10 || dist > maxDist) return;
+
+      const targetAng = Math.atan2(dy, dx);
+      let diff = targetAng - baseAngle;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+
+      const absDiff = Math.abs(diff);
+      if (absDiff <= maxConeRad) {
+        const score = absDiff * 400 + dist * 0.5;
+        if (score < bestScore) {
+          bestScore = score;
+          bestAngle = targetAng;
+        }
+      }
+    };
+
+    bots.forEach(b => evaluateTarget(b.x, b.y, b.stage));
+    Object.values(activeRemotes).forEach(rp => {
+      if (rp.stealth || rp.watchingAd || rp.shield) return;
+      evaluateTarget(rp.x, rp.y, rp.stage || 0);
+    });
+    if (!inChampionsArena) {
+      bosses.forEach(bs => {
+        if (bs.alive) evaluateTarget(bs.x, bs.y, 19);
+      });
+    }
+    return bestAngle;
+  }
+
   function activateCratePower(item) {
     const now = Date.now();
     const LOCAL_RANGE = 650;
@@ -487,11 +546,12 @@
           b.frozenUntil = now + 4500;
         }
       });
-      if (isOnline && roomRef) {
+      if (isOnline) {
         Object.keys(activeRemotes).forEach(pid => {
           const rp = activeRemotes[pid];
           if (!getActiveSafeZone(rp.x, rp.y, rp.stage || 0) && Math.hypot(rp.x - player.x, rp.y - player.y) <= LOCAL_RANGE) {
-            roomRef.child(`effects/${pid}`).set({ type: "freeze", until: now + 4500 });
+            const effTarget = getEffectRefForTarget(pid);
+            if (effTarget) effTarget.set({ type: "freeze", until: now + 4500 });
           }
         });
       }
@@ -504,11 +564,12 @@
           b.slowedUntil = now + 5500;
         }
       });
-      if (isOnline && roomRef) {
+      if (isOnline) {
         Object.keys(activeRemotes).forEach(pid => {
           const rp = activeRemotes[pid];
           if (!getActiveSafeZone(rp.x, rp.y, rp.stage || 0) && Math.hypot(rp.x - player.x, rp.y - player.y) <= LOCAL_RANGE) {
-            roomRef.child(`effects/${pid}`).set({ type: "slow", until: now + 5500 });
+            const effTarget = getEffectRefForTarget(pid);
+            if (effTarget) effTarget.set({ type: "slow", until: now + 5500 });
           }
         });
       }
@@ -539,18 +600,20 @@
           b.y = Math.min(getTerrainY(b.x) - STAGES[b.stage].size * 0.45, b.y + Math.sin(pushAng) * 240);
           if (!(player.stage >= 14 && b.stage <= 7)) {
             b.hp -= waveDmg;
+            b.lastHitBy = myId;
             spawnFloatingText(b.x, b.y - 25, `-${Math.round(waveDmg)}`, "#facc15");
           }
         }
       });
-      if (isOnline && roomRef) {
+      if (isOnline) {
         Object.keys(activeRemotes).forEach(pid => {
           const rp = activeRemotes[pid];
           if (!rp || rp.watchingAd || rp.shield) return;
           if (getActiveSafeZone(rp.x, rp.y, rp.stage || 0)) return;
           if (player.stage >= 14 && (rp.stage || 0) <= 7) return;
           if (Math.hypot(rp.x - player.x, rp.y - player.y) < 520) {
-            roomRef.child(`hits/${pid}`).push({ dmg: Math.round(waveDmg), from: myId, ownerStage: player.stage });
+            const hitTarget = getHitRefForTarget(pid);
+            if (hitTarget) hitTarget.push({ dmg: Math.round(waveDmg), from: myId, ownerStage: player.stage });
           }
         });
       }
@@ -579,6 +642,7 @@
     const st = STAGES[player.stage];
     player.skillCooldownUntil = now + 12000;
     const mult = 1 + player.rebirths * 0.4;
+    const aimAng = findSoftAimAngle(player.x, player.y, player.angle, player.stage, 28, 800);
 
     if (st.env === "infantry" || st.env === "tank" || st.env === "amphib") {
       playSfx("boom");
@@ -586,7 +650,7 @@
       player.vx += player.facing * 14;
       const bObj = {
         x: player.x, y: player.y,
-        vx: Math.cos(player.angle) * 15, vy: Math.sin(player.angle) * 15,
+        vx: Math.cos(aimAng) * 15, vy: Math.sin(aimAng) * 15,
         dmg: st.dmg * 2.8 * mult,
         owner: myId, ownerStage: player.stage, isPlayer: true, color: player.skinColor, r: 12, life: 85
       };
@@ -605,10 +669,10 @@
       showBanner("🌊 موجة سونار علاجية!");
     } else if (st.env === "air") {
       playSfx("missile");
-      player.vx += Math.cos(player.angle) * 15;
-      player.vy += Math.sin(player.angle) * 15;
+      player.vx += Math.cos(aimAng) * 15;
+      player.vy += Math.sin(aimAng) * 15;
       for (let i = -2; i <= 2; i++) {
-        const ang = player.angle + i * 0.14;
+        const ang = aimAng + i * 0.14;
         const bObj = {
           x: player.x, y: player.y,
           vx: Math.cos(ang) * 14, vy: Math.sin(ang) * 14,
@@ -636,152 +700,6 @@
       showBanner("🌌 انفجار البلازما الفضائي!");
     }
   }
-
-  const skillBtn = document.getElementById("skill-btn");
-  if (skillBtn) {
-    skillBtn.addEventListener("touchstart", (e) => { e.preventDefault(); e.stopPropagation(); activateSpecialSkill(); }, { passive: false });
-    skillBtn.addEventListener("mousedown", (e) => { e.stopPropagation(); activateSpecialSkill(); });
-  }
-  let lastBulletBroadcast = 0;
-  function broadcastBullet(bObj) {
-    if (!isOnline) return;
-    const targetBulletsRef = inChampionsArena ? (arenaRoomRef ? arenaRoomRef.child("bullets") : null) : bulletsRef;
-    if (!targetBulletsRef) return;
-
-    const activeRemotes = getActiveRemoteMap();
-    const hasNearbyHuman = Object.values(activeRemotes).some(rp =>
-      Math.hypot(rp.x - bObj.x, rp.y - bObj.y) < 2200
-    );
-    if (!hasNearbyHuman) return;
-
-    const now = Date.now();
-    if (!bObj.isHoming && now - lastBulletBroadcast < 140) return;
-    lastBulletBroadcast = now;
-
-    const bId = myId + "_" + now + "_" + Math.floor(Math.random() * 999);
-    const ref = targetBulletsRef.child(bId);
-    ref.set({
-      id: bId,
-      owner: myId,
-      ownerStage: bObj.ownerStage || player.stage,
-      inArena: inChampionsArena,
-      x: Math.round(bObj.x),
-      y: Math.round(bObj.y),
-      vx: Number(bObj.vx.toFixed(2)),
-      vy: Number(bObj.vy.toFixed(2)),
-      color: bObj.color || "#38bdf8",
-      r: bObj.r || 6,
-      dmg: Math.round(bObj.dmg || 15),
-      isHoming: !!bObj.isHoming,
-      ts: now
-    });
-    setTimeout(() => { ref.remove().catch(() => {}); }, 2000);
-  }
-
-  function getTerrainY(x) {
-    if (x < 2600) {
-      return 1370 + Math.sin(x * 0.0025) * 45;
-    }
-    if (x < 7400) {
-      const t = Math.sin(((x - 2600) / 4800) * Math.PI);
-      return 1390 + t * 840 + Math.sin(x * 0.004) * 35;
-    }
-    if (x < 9000) {
-      return 1380 + Math.cos(x * 0.003) * 40;
-    }
-    const volcanoDist = Math.abs(x - 9800);
-    const volcanoHeight = volcanoDist < 750 ? Math.cos((volcanoDist / 750) * (Math.PI / 2)) * 320 : 0;
-    return 1380 - volcanoHeight + Math.sin(x * 0.005) * 25;
-  }
-
-  function spawnOrb(cx, cy, cval, forceStar = false, hasTimer = false) {
-    const expiresAt = hasTimer ? (Date.now() + 30000) : null;
-    if (cx !== undefined) {
-      return { x: cx, y: cy, r: 12, color: "#fbbf24", val: cval, pulse: 0, isStar: true, expiresAt };
-    }
-    const ox = 80 + Math.random() * (WORLD_WIDTH - 160);
-    const gy = getTerrainY(ox);
-    const inSea = gy > SEA_LEVEL + 40;
-    let oy, color, val, isStar = false;
-    if (ox > 8800) {
-      oy = gy - 30 - Math.random() * 600;
-      color = "#f43f5e"; val = 35;
-    } else if (inSea && Math.random() < 0.7) {
-      oy = SEA_LEVEL + 30 + Math.random() * (gy - SEA_LEVEL - 50);
-      color = "#00f2fe"; val = 24;
-    } else {
-      oy = Math.min(gy - 25, SEA_LEVEL - 25) - Math.random() * 820;
-      const cols = ["#facc15", "#4ade80", "#c084fc"];
-      color = cols[Math.floor(Math.random() * cols.length)];
-      val = 16;
-      if (color === "#facc15" || forceStar) isStar = true;
-    }
-    return { x: ox, y: oy, r: isStar ? 9 : 7, color, val, pulse: Math.random() * 6, isStar, expiresAt };
-  }
-
-  function spawnCrate(cx, cy) {
-    const t = CRATE_TYPES[Math.floor(Math.random() * CRATE_TYPES.length)];
-    const x = cx !== undefined ? cx : (300 + Math.random() * (WORLD_WIDTH - 600));
-    const gy = getTerrainY(x);
-    const y = cy !== undefined ? cy : (Math.min(gy - 35, SEA_LEVEL - 35) - Math.random() * 520);
-    return { x, y, r: 18, type: t, bob: Math.random() * 6 };
-  }
-
-  function spawnExplosion(x, y, color, count = 16) {
-    for (let i = 0; i < count; i++) {
-      const ang = Math.random() * Math.PI * 2;
-      const spd = 1.5 + Math.random() * 5.5;
-      particles.push({
-        x, y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd,
-        r: 2 + Math.random() * 4, color, alpha: 1, decay: 0.025 + Math.random() * 0.02
-      });
-    }
-  }
-
-  function showBanner(msg, bg) {
-    const b = document.getElementById("evo-banner");
-    if (!b) return;
-    b.innerText = msg;
-    if (bg) b.style.background = bg;
-    b.classList.add("show");
-    clearTimeout(b._t);
-    b._t = setTimeout(() => b.classList.remove("show"), 2700);
-  }
-
-  function updateKingBanner() {
-    const kb = document.getElementById("king-banner");
-    if (kb) {
-      kb.innerText = `👑 ملك اللعبة الحالي: ${globalKing.name} ⭐${globalKing.stars} (دفاعات: ${globalKing.defenses})`;
-    }
-  }
-
-  function fireSmartBullet(shooter, isPlayer) {
-    const now = Date.now();
-    if (inChampionsArena && now < arenaPrepUntil) return;
-    if (isPlayer && player.watchingAd) return;
-    if (getActiveSafeZone(shooter.x, shooter.y, shooter.stage)) return;
-
-    const st = STAGES[shooter.stage];
-    const mult = isPlayer ? (1 + player.rebirths * 0.4) : 1;
-    const dmg = st.dmg * mult;
-    const spd = 11.5 + shooter.stage * 0.2;
-    const col = isPlayer ? (player.rebirths > 0 ? "#fbbf24" : player.skinColor) : st.color;
-    const ownerIdentifier = isPlayer ? myId : shooter.id;
-
-    const createOne = (angOffset, rSize = 6) => {
-      const ang = shooter.angle + angOffset;
-      const bObj = {
-        x: shooter.x + Math.cos(ang) * (st.size * 0.7),
-        y: shooter.y + Math.sin(ang) * (st.size * 0.7),
-        vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd,
-        dmg, owner: ownerIdentifier, ownerStage: shooter.stage,
-        isPlayer, isBot: !isPlayer, color: col, r: rSize, life: 75
-      };
-      bullets.push(bObj);
-      if (isPlayer) broadcastBullet(bObj);
-    };
-
     if (st.weapon === "dual" || st.weapon === "dual_torpedo" || st.weapon === "dual_missile") {
       createOne(-0.08, 6);
       createOne(0.08, 6);
@@ -874,7 +792,8 @@
       x: bx, y: by, vx: 0, vy: 0, angle: 0, facing: 1, grounded: false,
       stage: stg, hp: isEliteChampion ? st.hp * 1.4 : st.hp, maxHp: isEliteChampion ? st.hp * 1.4 : st.hp,
       xp: 0, score: (stg + 1) * 180, stars: isEliteChampion ? 3 : 0, isElite: isEliteChampion,
-      lastShot: 0, aiTimer: 0, targetAngle: 0,
+      lastShot: 0, aiTimer: 0, targetAngle: 0, strafeDir: Math.random() < 0.5 ? 1 : -1,
+      oxygen: 100, crateBag: [], lastSkillAt: 0,
       frozenUntil: 0, slowedUntil: 0, shieldUntil: 0
     };
   }
@@ -940,9 +859,11 @@
     }
     return { x: bestX, y: bestY };
   }
+
   function enterChampionsArena(isKingDefending = false) {
     inChampionsArena = true;
     arenaPrepUntil = Date.now() + 3000;
+    arenaSoloStartAt = Date.now();
     player.shieldUntil = Math.max(player.shieldUntil, Date.now() + 4500);
     bullets.length = 0;
     mines.length = 0;
@@ -984,7 +905,6 @@
       "linear-gradient(135deg, #7c3aed, #db2777)"
     );
   }
-
   function triggerRoyalSummon(challengerName, challengerUid = "challenger") {
     if (!globalKing.isPlayer || inChampionsArena || !gameRunning || player.watchingAd) return;
     const modal = document.getElementById("summon-modal");
@@ -1103,7 +1023,11 @@
     if (!disconnectHooksSet) {
       disconnectHooksSet = true;
       playersRef.child(myId).onDisconnect().remove();
-      if (arenaRoomRef) arenaRoomRef.child(`players/${myId}`).onDisconnect().remove();
+      if (arenaRoomRef) {
+        arenaRoomRef.child(`players/${myId}`).onDisconnect().remove();
+        arenaRoomRef.child(`hits/${myId}`).onDisconnect().remove();
+        arenaRoomRef.child(`effects/${myId}`).onDisconnect().remove();
+      }
       if (arenaQueueRef) arenaQueueRef.child(myId).onDisconnect().remove();
     }
 
@@ -1174,42 +1098,51 @@
       });
     }
 
-    const hitsRef = roomRef.child(`hits/${myId}`);
-    hitsRef.onDisconnect().remove();
-    hitsRef.on("child_added", snap => {
-      const hit = snap.val();
-      snap.ref.remove().catch(() => {});
-      if (!hit || !gameRunning || player.hp <= 0 || player.watchingAd) return;
-      if (Date.now() <= player.shieldUntil) return;
-      if (getActiveSafeZone(player.x, player.y, player.stage)) return;
-      const attackerStage = hit.ownerStage || 0;
-      if (attackerStage >= 14 && player.stage <= 7) return;
-      const dmgVal = hit.dmg || 20;
-      player.hp -= dmgVal;
-      screenShake = 5;
-      spawnFloatingText(player.x, player.y - 25, `-${Math.round(dmgVal)}`, "#ef4444");
-      spawnExplosion(player.x, player.y, "#ef4444", 8);
-    });
+    const attachHitListener = (hRef) => {
+      if (!hRef) return;
+      hRef.onDisconnect().remove();
+      hRef.on("child_added", snap => {
+        const hit = snap.val();
+        snap.ref.remove().catch(() => {});
+        if (!hit || !gameRunning || player.hp <= 0 || player.watchingAd) return;
+        if (Date.now() <= player.shieldUntil) return;
+        if (getActiveSafeZone(player.x, player.y, player.stage)) return;
+        const attackerStage = hit.ownerStage || 0;
+        if (attackerStage >= 14 && player.stage <= 7) return;
+        const dmgVal = hit.dmg || 20;
+        player.hp -= dmgVal;
+        screenShake = 5;
+        spawnFloatingText(player.x, player.y - 25, `-${Math.round(dmgVal)}`, "#ef4444");
+        spawnExplosion(player.x, player.y, "#ef4444", 8);
+      });
+    };
 
-    const effRef = roomRef.child(`effects/${myId}`);
-    effRef.onDisconnect().remove();
-    effRef.on("value", snap => {
-      const eff = snap.val();
-      if (!eff || Date.now() > eff.until || player.watchingAd) return;
-      if (getActiveSafeZone(player.x, player.y, player.stage)) {
-        effRef.remove().catch(() => {});
-        return;
-      }
-      if (eff.type === "freeze") {
-        player.frozenUntil = eff.until;
-        showBanner("❄️ تم تجميدك بواسطة لاعب قريب!");
-      } else if (eff.type === "slow") {
-        player.slowedUntil = eff.until;
-        showBanner("⏳ تم تبطيء حركتك بواسطة لاعب قريب!");
-      }
-      effRef.remove().catch(() => {});
-    });
+    attachHitListener(roomRef.child(`hits/${myId}`));
+    if (arenaRoomRef) attachHitListener(arenaRoomRef.child(`hits/${myId}`));
 
+    const attachEffectListener = (eRef) => {
+      if (!eRef) return;
+      eRef.onDisconnect().remove();
+      eRef.on("value", snap => {
+        const eff = snap.val();
+        if (!eff || Date.now() > eff.until || player.watchingAd) return;
+        if (getActiveSafeZone(player.x, player.y, player.stage)) {
+          eRef.remove().catch(() => {});
+          return;
+        }
+        if (eff.type === "freeze") {
+          player.frozenUntil = eff.until;
+          showBanner("❄️ تم تجميدك بواسطة لاعب قريب!");
+        } else if (eff.type === "slow") {
+          player.slowedUntil = eff.until;
+          showBanner("⏳ تم تبطيء حركتك بواسطة لاعب قريب!");
+        }
+        eRef.remove().catch(() => {});
+      });
+    };
+
+    attachEffectListener(roomRef.child(`effects/${myId}`));
+    if (arenaRoomRef) attachEffectListener(arenaRoomRef.child(`effects/${myId}`));
     if (kingRef) {
       kingRef.on("value", snap => {
         if (snap.exists()) {
@@ -1802,7 +1735,7 @@
           Object.values(activeRemotes).forEach(rp => {
             if (rp.stealth || rp.watchingAd) return;
             if (getActiveSafeZone(rp.x, rp.y, rp.stage || 0)) return;
-            if (player.stage >= 14 && rp.stage <= 7) return;
+            if (player.stage >= 14 && (rp.stage || 0) <= 7) return;
             const d = Math.hypot(rp.x - player.x, rp.y - player.y);
             if (d < minD) { minD = d; nearest = rp; }
           });
@@ -1858,6 +1791,7 @@
         }
       }
     }
+
     let activeBoss = null;
     if (!inChampionsArena) {
       bosses.forEach(bs => {
@@ -1955,7 +1889,6 @@
         }
       });
     }
-
     const bossHud = document.getElementById("boss-hud");
     const bossTitle = document.getElementById("boss-title");
     const bossHpBar = document.getElementById("boss-hp-bar");
@@ -1987,12 +1920,13 @@
           detonated = true;
         }
       });
-      if (!detonated && isOnline && roomRef) {
+      if (!detonated && isOnline) {
         Object.keys(activeRemotes).forEach(pid => {
           const rp = activeRemotes[pid];
           if (!detonated && rp && !rp.watchingAd && !rp.shield && Math.hypot(rp.x - m.x, rp.y - m.y) < 65) {
             if (!getActiveSafeZone(rp.x, rp.y, rp.stage || 0) && !((m.ownerStage || 0) >= 14 && (rp.stage || 0) <= 7)) {
-              roomRef.child(`hits/${pid}`).push({ dmg: Math.round(m.dmg), from: m.owner, ownerStage: m.ownerStage || 0 });
+              const hitTarget = getHitRefForTarget(pid);
+              if (hitTarget) hitTarget.push({ dmg: Math.round(m.dmg), from: m.owner, ownerStage: m.ownerStage || 0 });
               spawnFloatingText(rp.x, rp.y - 25, `-${Math.round(m.dmg)}`, "#ef4444", 17);
               detonated = true;
             }
@@ -2121,19 +2055,25 @@
         });
       }
 
-      if (!hit && b.isPlayer && isOnline && roomRef) {
+      if (!hit && b.isPlayer && isOnline) {
         Object.keys(activeRemotes).forEach(pid => {
           const rp = activeRemotes[pid];
           if (rp.watchingAd) return;
           if (getActiveSafeZone(rp.x, rp.y, rp.stage || 0)) return;
           if (player.stage >= 14 && (rp.stage || 0) <= 7) return;
           if (!rp.shield && Math.hypot(rp.x - b.x, rp.y - b.y) < 42 + b.r) {
-            roomRef.child(`hits/${pid}`).push({ dmg: Math.round(b.dmg), from: myId, ownerStage: player.stage });
+            const hitTarget = getHitRefForTarget(pid);
+            if (hitTarget) hitTarget.push({ dmg: Math.round(b.dmg), from: myId, ownerStage: player.stage });
             spawnFloatingText(rp.x, rp.y - 25, `-${Math.round(b.dmg)}`, "#facc15");
             const isReverseKill = player.stage < (rp.stage || 0);
             player.score += isReverseKill ? 70 : 35;
-            if ((rp.hp || 100) - b.dmg <= 0 && isReverseKill) {
-              showBanner("🔥 صيد عكسي! التقط النجوم المضاعفة المتساقطة!");
+            if ((rp.hp || 100) - b.dmg <= 0 && !inChampionsArena) {
+              const dropInfo = getEntityDropStats(rp.stage || 0, isReverseKill);
+              player.xp += dropInfo.instantXp;
+              player.score += dropInfo.instantXp;
+              spawnFloatingText(player.x, player.y - 45, `+${dropInfo.instantXp} XP`, "#4ade80", 17);
+              checkEvolution();
+              if (isReverseKill) showBanner("🔥 صيد عكسي! التقط النجوم المضاعفة المتساقطة!");
             }
             spawnExplosion(b.x, b.y, b.color, 8);
             hit = true;
@@ -2149,13 +2089,40 @@
       const bst = STAGES[b.stage];
       b.aiTimer--;
 
+      if (!inChampionsArena) {
+        const bInWater = b.y > SEA_LEVEL;
+        const bOutSea = b.y < SEA_LEVEL - 25;
+        if (bInWater && (bst.env === "infantry" || bst.env === "tank" || bst.env === "air")) {
+          b.oxygen = Math.max(0, (b.oxygen ?? 100) - 0.22);
+          if (b.oxygen <= 0) b.hp -= 0.35;
+        } else if (bOutSea && bst.env === "sea") {
+          b.oxygen = Math.max(0, (b.oxygen ?? 100) - 0.16);
+          if (b.oxygen <= 0) b.hp -= 0.3;
+        } else {
+          b.oxygen = Math.min(100, (b.oxygen ?? 100) + 0.6);
+        }
+      }
+
+      if (b.hp < b.maxHp * 0.45 && b.crateBag && b.crateBag.length > 0) {
+        b.crateBag.pop();
+        b.hp = Math.min(b.maxHp, b.hp + b.maxHp * 0.35);
+      }
+
       let nearestTarget = null;
-      let minTargetDist = inChampionsArena ? 2400 : 750;
+      let minTargetDist = inChampionsArena ? 2400 : 780;
 
       if (!player.watchingAd && now > player.stealthUntil && !getActiveSafeZone(player.x, player.y, player.stage) && !(b.stage >= 14 && player.stage <= 7)) {
         const dp = Math.hypot(player.x - b.x, player.y - b.y);
-        if (dp < minTargetDist) { minTargetDist = dp; nearestTarget = player; }
+        if (dp < minTargetDist) { minTargetDist = dp; nearestTarget = { x: player.x, y: player.y, vx: player.vx, vy: player.vy, stage: player.stage }; }
       }
+      Object.values(activeRemotes).forEach(rp => {
+        if (rp.stealth || rp.watchingAd) return;
+        const rStage = rp.stage || 0;
+        if (getActiveSafeZone(rp.x, rp.y, rStage)) return;
+        if (b.stage >= 14 && rStage <= 7) return;
+        const dr = Math.hypot(rp.x - b.x, rp.y - b.y);
+        if (dr < minTargetDist) { minTargetDist = dr; nearestTarget = { x: rp.x, y: rp.y, vx: 0, vy: 0, stage: rStage }; }
+      });
       for (let j = 0; j < bots.length; j++) {
         if (i === j) continue;
         const other = bots[j];
@@ -2168,7 +2135,7 @@
         bosses.forEach(bs => {
           if (!bs.alive) return;
           const dbs = Math.hypot(bs.x - b.x, bs.y - b.y);
-          if (dbs < minTargetDist) { minTargetDist = dbs; nearestTarget = bs; }
+          if (dbs < minTargetDist) { minTargetDist = dbs; nearestTarget = { x: bs.x, y: bs.y, vx: bs.vx || 0, vy: bs.vy || 0, stage: 19 }; }
         });
       }
 
@@ -2191,29 +2158,91 @@
         for (let c = crates.length - 1; c >= 0; c--) {
           const cr = crates[c];
           if (Math.hypot(cr.x - b.x, cr.y - b.y) < bst.size + cr.r + 8) {
-            b.hp = Math.min(b.maxHp, b.hp + b.maxHp * 0.25);
+            if (!b.crateBag) b.crateBag = [];
+            if (b.crateBag.length < 3) b.crateBag.push(cr.type);
+            else b.hp = Math.min(b.maxHp, b.hp + b.maxHp * 0.25);
             b.xp += 120;
             crates[c] = spawnCrate();
           }
         }
       }
 
-      if (nearestTarget) {
-        b.targetAngle = Math.atan2(nearestTarget.y - b.y, nearestTarget.x - b.x);
-      } else if (b.aiTimer <= 0) {
-        b.aiTimer = 45 + Math.floor(Math.random() * 50);
-        b.targetAngle = Math.random() * Math.PI * 2;
+      let moveAng = b.targetAngle;
+      const needOxygenRescue = !inChampionsArena && ((b.y > SEA_LEVEL && (bst.env === "infantry" || bst.env === "tank" || bst.env === "air")) || (b.y < SEA_LEVEL - 25 && bst.env === "sea"));
+
+      if (needOxygenRescue) {
+        if (bst.env === "sea") {
+          const toSeaX = b.x < 5000 ? 1 : -1;
+          moveAng = Math.atan2(1, toSeaX);
+        } else {
+          moveAng = -Math.PI / 2;
+        }
+      } else if (!inChampionsArena && b.hp < b.maxHp * 0.30) {
+        let bestSz = null, minSzDist = 2500;
+        SAFE_ZONES.forEach(sz => {
+          if (b.stage <= sz.maxStage) {
+            const dsz = Math.hypot(sz.x - b.x, sz.y - b.y);
+            if (dsz < minSzDist) { minSzDist = dsz; bestSz = sz; }
+          }
+        });
+        if (bestSz) {
+          moveAng = Math.atan2(bestSz.y - b.y, bestSz.x - b.x);
+        } else if (nearestTarget) {
+          moveAng = Math.atan2(b.y - nearestTarget.y, b.x - nearestTarget.x);
+        }
+      } else if (nearestTarget) {
+        const leadX = nearestTarget.x + (nearestTarget.vx || 0) * 8;
+        const leadY = nearestTarget.y + (nearestTarget.vy || 0) * 8;
+        const aimToTarget = Math.atan2(leadY - b.y, leadX - b.x);
+        b.targetAngle = aimToTarget + (Math.random() - 0.5) * 0.14;
+
+        if ((nearestTarget.stage || 0) >= b.stage + 3) {
+          moveAng = Math.atan2(b.y - nearestTarget.y, b.x - nearestTarget.x);
+        } else if (minTargetDist < 280) {
+          moveAng = aimToTarget + Math.PI + (b.strafeDir * 0.45);
+        } else {
+          if (b.aiTimer <= 0) {
+            b.aiTimer = 35 + Math.floor(Math.random() * 40);
+            b.strafeDir = Math.random() < 0.5 ? 1 : -1;
+          }
+          moveAng = aimToTarget + (b.strafeDir * 0.55);
+        }
+      } else {
+        let lootTarget = null, minLootD = 650;
+        if (!inChampionsArena) {
+          crates.forEach(cr => {
+            const dc = Math.hypot(cr.x - b.x, cr.y - b.y);
+            if (dc < minLootD) { minLootD = dc; lootTarget = cr; }
+          });
+          if (!lootTarget) {
+            for (let k = 0; k < orbs.length; k += 3) {
+              const o = orbs[k];
+              if (o.isStar) {
+                const doDist = Math.hypot(o.x - b.x, o.y - b.y);
+                if (doDist < minLootD) { minLootD = doDist; lootTarget = o; }
+              }
+            }
+          }
+        }
+        if (lootTarget) {
+          moveAng = Math.atan2(lootTarget.y - b.y, lootTarget.x - b.x);
+          b.targetAngle = moveAng;
+        } else if (b.aiTimer <= 0) {
+          b.aiTimer = 45 + Math.floor(Math.random() * 50);
+          b.targetAngle = Math.random() * Math.PI * 2;
+          moveAng = b.targetAngle;
+        }
       }
 
-      let bSpdMult = 0.72;
+      let bSpdMult = 0.78;
       if (now < b.frozenUntil) bSpdMult = 0;
       else if (now < b.slowedUntil) bSpdMult = 0.35;
 
-      b.angle = b.targetAngle;
-      applyRealisticPhysics(b, false, Math.cos(b.angle), Math.sin(b.angle), bSpdMult);
+      b.angle = nearestTarget ? b.targetAngle : moveAng;
+      applyRealisticPhysics(b, false, Math.cos(moveAng), Math.sin(moveAng), bSpdMult);
 
-      const shootR = inChampionsArena ? 1100 : 620;
-      if (nearestTarget && minTargetDist < shootR && now > b.frozenUntil && now - b.lastShot > bst.fireRate * 1.45) {
+      const shootR = inChampionsArena ? 1100 : 650;
+      if (nearestTarget && minTargetDist < shootR && now > b.frozenUntil && now - b.lastShot > bst.fireRate * 1.4) {
         b.lastShot = now;
         fireSmartBullet(b, false);
       }
@@ -2231,11 +2260,19 @@
           player.score += (b.stage + 1) * 140 * scoreMult;
           advanceQuest("kills", 1);
 
+          if (!inChampionsArena) {
+            const dropInfo = getEntityDropStats(b.stage, isReverseKill);
+            player.xp += dropInfo.instantXp;
+            player.score += dropInfo.instantXp;
+            spawnFloatingText(player.x, player.y - 40, `+${dropInfo.instantXp} XP`, "#4ade80", 17);
+            checkEvolution();
+          }
+
           if (player.streakCount === 3 || player.streakCount === 5 || player.streakCount % 5 === 0) {
             player.streakBoostUntil = now + 5000;
             showBanner(`⚡ سلسلة انتصارات (${player.streakCount} قتلى)! سرعة إطلاق خارقة لمدة 5ث!`, "linear-gradient(135deg, #f59e0b, #b45309)");
           } else if (isReverseKill) {
-            showBanner(`🔥 صيد عكسي! التقط النجوم المضاعفة المتساقطة!`, "linear-gradient(135deg, #ea580c, #dc2626)");
+            showBanner(`🔥 صيد عكسي! حصلت على 60% خبرة فورية + نجوم مضاعفة على الأرض!`, "linear-gradient(135deg, #ea580c, #dc2626)");
           }
 
           if (player.stage === 19 && !inChampionsArena) {
@@ -2249,7 +2286,15 @@
         } else if (b.lastHitBy) {
           const killerBot = bots.find(kb => kb.id === b.lastHitBy);
           if (killerBot) {
-            killerBot.score += (b.stage + 1) * 140;
+            const dropInfo = getEntityDropStats(b.stage, killerBot.stage < b.stage);
+            killerBot.xp += dropInfo.instantXp;
+            killerBot.score += (b.stage + 1) * 140 + dropInfo.instantXp;
+            while (killerBot.stage < STAGES.length - 1 && killerBot.xp >= STAGES[killerBot.stage].xp) {
+              killerBot.xp -= STAGES[killerBot.stage].xp;
+              killerBot.stage++;
+              killerBot.maxHp = STAGES[killerBot.stage].hp;
+              killerBot.hp = killerBot.maxHp;
+            }
             if (killerBot.stage === 19) {
               killerBot.stars = Math.min(3, (killerBot.stars || 0) + 1);
               if (killerBot.stars >= 3 && !inChampionsArena) {
@@ -2278,9 +2323,11 @@
         }
       }
     }
+
     if (inChampionsArena && now > arenaPrepUntil) {
       const onlineInArena = Object.values(arenaPlayers).filter(rp => rp.hp > 0 && !rp.watchingAd).length;
-      if (bots.length === 0 && onlineInArena === 0) {
+      const waitedEnough = now - arenaSoloStartAt > 12000 || onlineInArena > 0;
+      if (bots.length === 0 && onlineInArena === 0 && waitedEnough) {
         inChampionsArena = false;
         player.stars = 0;
         const newDef = globalKing.isPlayer ? (globalKing.defenses + 1) : 1;
