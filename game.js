@@ -2089,7 +2089,7 @@ if (ent.y - 4 <= SEA_LEVEL && moveY <= -0.1) { ent.y = SEA_LEVEL + 4; ent.vy = 0
       }
     }
 
-    }
+    
     if (isOnline) {
       Object.entries(activeRemotes).forEach(([pid, rp]) => {
         if (!rp || typeof rp.x !== "number" || rp.watchingAd || rp.shield) return;
