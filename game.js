@@ -246,6 +246,44 @@
     } catch (e) {}
   }
 
+   function removeWhiteBackground(img) {
+    const off = document.createElement("canvas");
+    const maxDim = 256;
+    let w = img.naturalWidth || 128;
+    let h = img.naturalHeight || 128;
+    if (w > maxDim || h > maxDim) {
+      const ratio = Math.min(maxDim / w, maxDim / h);
+      w = Math.round(w * ratio);
+      h = Math.round(h * ratio);
+    }
+    off.width = w;
+    off.height = h;
+    const octx = off.getContext("2d");
+    octx.drawImage(img, 0, 0, w, h);
+    const imgData = octx.getImageData(0, 0, w, h);
+    const d = imgData.data;
+    const visited = new Uint8Array(w * h);
+    const stack = [];
+    for (let x = 0; x < w; x++) { stack.push(x); stack.push((h - 1) * w + x); }
+    for (let y = 0; y < h; y++) { stack.push(y * w); stack.push(y * w + (w - 1)); }
+    while (stack.length > 0) {
+      const pos = stack.pop();
+      if (visited[pos]) continue;
+      visited[pos] = 1;
+      const idx = pos * 4;
+      if (d[idx] > 230 && d[idx + 1] > 230 && d[idx + 2] > 230) {
+        d[idx + 3] = 0;
+        const x = pos % w, y = (pos / w) | 0;
+        if (x > 0) stack.push(pos - 1);
+        if (x < w - 1) stack.push(pos + 1);
+        if (y > 0) stack.push(pos - w);
+        if (y < h - 1) stack.push(pos + w);
+      }
+    }
+    octx.putImageData(imgData, 0, 0);
+    return off;
+  }
+
   const STAGES = [
     { name: "جندي مشاة", env: "infantry", xp: 130, hp: 110, speed: 6.6, dmg: 32, fireRate: 340, size: 30, color: "#4ade80", weapon: "rifle", img: "تنزيل.jpeg" },
     { name: "قناص محترف", env: "infantry", xp: 300, hp: 150, speed: 6.5, dmg: 44, fireRate: 320, size: 33, color: "#22c55e", weapon: "sniper", img: "تنزيل (1).jpeg" },
@@ -1579,6 +1617,59 @@
     if (e.key.toLowerCase() === "j" || e.key === "Shift") triggerPlayerDash();
   });
   window.addEventListener("keyup", e => { keys[e.key.toLowerCase()] = false; });
+  const aimPad = document.getElementById("aim-pad");
+  if (aimPad) {
+    aimPad.addEventListener("touchstart", e => {
+      e.preventDefault(); e.stopPropagation();
+      isMouseMode = false;
+      const t = e.changedTouches[0];
+      aim = { active: true, id: t.identifier, sx: t.clientX, sy: t.clientY, dx: 0, dy: 0 };
+      triggerPlayerDash();
+    }, { passive: false });
+  }
+
+  if (canvas) {
+    canvas.addEventListener("touchstart", e => {
+      isMouseMode = false;
+      for (const t of e.changedTouches) {
+        if (t.clientX < width * 0.5 && !joy.active) {
+          joy = { active: true, id: t.identifier, sx: t.clientX, sy: t.clientY, dx: 0, dy: 0 };
+        } else if (t.clientX >= width * 0.5 && !aim.active) {
+          aim = { active: true, id: t.identifier, sx: t.clientX, sy: t.clientY, dx: 0, dy: 0 };
+          triggerPlayerDash();
+        }
+      }
+    }, { passive: true });
+
+    canvas.addEventListener("mousemove", e => {
+      if (!gameRunning) return;
+      isMouseMode = true;
+      mouseScreenX = e.clientX;
+      mouseScreenY = e.clientY;
+    });
+    canvas.addEventListener("mousedown", () => {
+      if (gameRunning) { isMouseMode = true; aim.active = true; triggerPlayerDash(); }
+    });
+  }
+
+  window.addEventListener("touchmove", e => {
+    for (const t of e.changedTouches) {
+      if (joy.active && t.identifier === joy.id) { joy.dx = t.clientX - joy.sx; joy.dy = t.clientY - joy.sy; }
+      if (aim.active && t.identifier === aim.id) {
+        aim.dx = t.clientX - aim.sx; aim.dy = t.clientY - aim.sy;
+        if (Math.hypot(aim.dx, aim.dy) > 6) player.angle = Math.atan2(aim.dy, aim.dx);
+      }
+    }
+  }, { passive: true });
+
+  window.addEventListener("touchend", e => {
+    for (const t of e.changedTouches) {
+      if (joy.active && t.identifier === joy.id) joy = { active: false, id: null, sx: 0, sy: 0, dx: 0, dy: 0 };
+      if (aim.active && t.identifier === aim.id) aim = { active: false, id: null, sx: 0, sy: 0, dx: 0, dy: 0 };
+    }
+  });
+  window.addEventListener("mouseup", () => { aim.active = false; });
+
 
   const zoomInBtn = document.getElementById("zoom-in-btn");
   if (zoomInBtn) zoomInBtn.addEventListener("click", (e) => { e.stopPropagation(); camera.manualZoom = Math.min(1.4, camera.manualZoom + 0.15); });
@@ -1825,7 +1916,18 @@
       } else if (inWater) {
         if (!isDashing) ent.vy += (moveY * st.speed * 0.72 * speedMult - ent.vy) * 0.22;
         ent.x += ent.vx; ent.y += ent.vy;
-        if (ent.y = arenaFloor) { ent.y = arenaFloor - st.size * 0.45; ent.vy = 0; ent.grounded = true; }
+if (ent.y - 4 <= SEA_LEVEL && moveY <= -0.1) { ent.y = SEA_LEVEL + 4; ent.vy = 0; }
+              } else {
+        if (!isDashing) ent.vy += 0.68;
+        ent.x += ent.vx; ent.y += ent.vy;
+      }
+    } else if (st.env === "tank") {
+      if (entityInArena) {
+        const arenaFloor = 1350;
+        if (!isDashing) ent.vy += 0.75;
+        ent.x += ent.vx; ent.y += ent.vy;
+        if (ent.y + st.size * 0.45 >= arenaFloor) { ent.y = arenaFloor - st.size * 0.45; ent.vy = 0; ent.grounded = true; }
+
       } else if (inWater) {
         if (!isDashing) {
           if (moveY < -0.45 && speedMult > 0) ent.vy += (-3.4 * speedMult - ent.vy) * 0.16;
@@ -1837,6 +1939,7 @@
         ent.x += ent.vx; ent.y += ent.vy;
       }
     }
+
 
     else if (st.env === "amphib") {
       if (!isDashing) {
@@ -1986,45 +2089,6 @@
       }
     }
 
-  function applyRealisticPhysics(ent, isPlayer, moveX, moveY, speedMult) {
-    const st = STAGES[ent.stage];
-    const inWater = ent.y > SEA_LEVEL;
-    const entityInArena = isPlayer ? inChampionsArena : Boolean(ent.inArena);
-    const isDashing = ent.dashUntil && Date.now() < ent.dashUntil;
-
-    if (!isDashing) {
-      if (Math.abs(moveX) > 0.08) {
-        const waterPenalty = (inWater && !entityInArena && (st.env === "infantry" || st.env === "tank")) ? 0.65 : 1.0;
-        ent.vx += (moveX * st.speed * waterPenalty * speedMult - ent.vx) * 0.28;
-        ent.facing = moveX > 0 ? 1 : -1;
-      } else {
-        ent.vx *= 0.82;
-      }
-    } else {
-      ent.vx *= 0.94;
-      ent.vy *= 0.94;
-    }
-
-    if (st.env === "infantry") {
-      if (entityInArena) {
-        const arenaFloor = 1350;
-        if (!isDashing) ent.vy += 0.65;
-        ent.x += ent.vx; ent.y += ent.vy;
-        if (ent.y + st.size * 0.45 >= arenaFloor) { ent.y = arenaFloor - st.size * 0.45; ent.vy = 0; ent.grounded = true; }
-      } else if (inWater) {
-        if (!isDashing) ent.vy += (moveY * st.speed * 0.72 * speedMult - ent.vy) * 0.22;
-        ent.x += ent.vx; ent.y += ent.vy;
-        if (ent.y = arenaFloor) { ent.y = arenaFloor - st.size * 0.45; ent.vy = 0; ent.grounded = true; }
-      } else if (inWater) {
-        if (!isDashing) {
-          if (moveY < -0.45 && speedMult > 0) ent.vy += (-3.4 * speedMult - ent.vy) * 0.16;
-          else { ent.vy += 0.42; if (ent.vy > 4.2) ent.vy = 4.2; }
-        }
-        ent.x += ent.vx; ent.y += ent.vy;
-      } else {
-        if (!isDashing) ent.vy += 0.72;
-        ent.x += ent.vx; ent.y += ent.vy;
-      }
     }
     if (isOnline) {
       Object.entries(activeRemotes).forEach(([pid, rp]) => {
@@ -2814,6 +2878,14 @@
       ctx.save(); ctx.globalAlpha = ft.alpha; ctx.fillStyle = ft.color; ctx.font = `bold ${ft.size}px system-ui`; ctx.textAlign = "center"; ctx.fillText(ft.text, ft.x, ft.y); ctx.restore();
     }
     ctx.restore();
+    if (joy.active) {
+      ctx.save(); ctx.beginPath(); ctx.arc(joy.sx, joy.sy, 42, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(255, 255, 255, 0.12)"; ctx.fill();
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.35)"; ctx.lineWidth = 2; ctx.stroke();
+      const jDist = Math.min(42, Math.hypot(joy.dx, joy.dy)), jAng = Math.atan2(joy.dy, joy.dx);
+      ctx.beginPath(); ctx.arc(joy.sx + Math.cos(jAng) * jDist, joy.sy + Math.sin(jAng) * jDist, 18, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(56, 189, 248, 0.55)"; ctx.fill(); ctx.restore();
+    }
 
     const lvlEl = document.getElementById("lvl-text"), shipEl = document.getElementById("ship-title");
     const hpEl = document.getElementById("hp-bar"), xpEl = document.getElementById("xp-bar"), oxyEl = document.getElementById("oxy-bar");
